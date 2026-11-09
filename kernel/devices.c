@@ -211,7 +211,7 @@ device_t *device_create(const void *inst, unsigned unitno)
 		return (NULL);
 	}
 
-	snprintf(temp, sizeof(temp), "%.5s%1u", cmn->name, unitno);
+	snprintf(temp, sizeof(temp), "%.10s%1u", cmn->name, unitno);
 	tmp = lookup_name(temp);
 
 	if (tmp) {
