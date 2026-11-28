@@ -66,8 +66,10 @@ void FAT_print_entry(struct FAT *entry);
  * PARAMETERS IN
  * @param vol pointer to a FATVolume structure
  * @param buffer pointer to a cluster-wide buffer of FAT directory structures
- * @return 0 on success
- * @return -1 if a null entry is encountered before the end of the cluster
+ * 
+ * @return EOK on success
+ * @return EINVAL if parameters are not valid
+ * @return EGENERIC if a null entry is encountered before the end of the cluster
  */
 int FAT_print_loop(struct FATVolume *vol, struct FAT *buffer);
 

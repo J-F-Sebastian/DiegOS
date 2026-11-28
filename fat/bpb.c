@@ -17,7 +17,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -30,19 +30,22 @@ int BPB_read(void *ctx, struct BPB *bpb)
 	char *buf;
 
 	if (disk_get_geometry(ctx, &geom))
-		return -1;
+		return (EINVAL);
 
 	buf = malloc(geom.bytes_per_sector);
+	if (!buf) {
+		return (ENOMEM);
+	}
 
 	if (disk_read(ctx, 0, 1, buf)) {
 		free(buf);
-		return -1;
+		return (EIO);
 	}
 
 	memcpy(bpb, buf, sizeof(*bpb));
 	free(buf);
 
-	return 0;
+	return (EOK);
 }
 
 int BPB_write(void *ctx, const struct BPB *bpb)
@@ -51,23 +54,26 @@ int BPB_write(void *ctx, const struct BPB *bpb)
 	char *buf;
 
 	if (disk_get_geometry(ctx, &geom))
-		return -1;
+		return (EINVAL);
 
 	buf = malloc(geom.bytes_per_sector);
+	if (!buf) {
+		return (ENOMEM);
+	}
 
 	if (disk_read(ctx, 0, 1, buf)) {
 		free(buf);
-		return -1;
+		return (EIO);
 	}
 
 	memcpy(buf, bpb, sizeof(*bpb));
 
 	if (disk_write(ctx, 0, 1, buf)) {
 		free(buf);
-		return -1;
+		return (EIO);
 	}
 
 	free(buf);
 
-	return 0;
+	return (EOK);
 }

@@ -20,11 +20,13 @@
 #include <string.h>
 #include <time.h>
 #include <stdlib.h>
+#include <errno.h>
 
 #include "fat_data.h"
 #include "fat_format.h"
 #include "fat_names.h"
 #include "fat_internals.h"
+#include "disk_access.h"
 
 #define MAX_CLUSTERS 65524U
 /* default to 1 reserved sector */
@@ -76,29 +78,30 @@ int FAT_format(void *ctx, struct FATPartition *part)
 	unsigned i, j, k;
 
 	if (!ctx || !part)
-		return -1;
+		return (EINVAL);
 
 	for (i = 0; i < sizeof(part->label); i++)
 		if (FAT_check_character(part->label[i]))
-			return -1;
+			return (EILSEQ);
 
 	if (disk_get_geometry(ctx, &geom))
-		return -1;
+		return (EINVAL);
 
 	if (!part->secpercluster) {
-		part->secpercluster = compute_secperclus(geom.bytes_per_sector, sectors - part->reservedsectors);
+		part->secpercluster =
+		    compute_secperclus(geom.bytes_per_sector, sectors - part->reservedsectors);
 		if (!part->secpercluster)
-			return -1;
+			return (ERANGE);
 	} else {
 		for (check = 1; check; check += check)
 			if (part->secpercluster == check)
 				break;
 
 		if (!check)
-			return -1;
+			return (EINVAL);
 
 		if (part->secpercluster * geom.bytes_per_sector > MAX_CLUS_SIZE)
-			return -1;
+			return (ERANGE);
 	}
 
 	memcpy(newvolume.PB.OEMName, "DiegOS  ", sizeof(newvolume.PB.OEMName));
@@ -123,7 +126,7 @@ int FAT_format(void *ctx, struct FATPartition *part)
 
 	buffer = malloc(geom.bytes_per_sector);
 	if (!buffer)
-		return -1;
+		return (ENOMEM);
 
 	/*
 	 * A FAT file system volume is composed of three basic regions,
@@ -191,11 +194,11 @@ int FAT_format(void *ctx, struct FATPartition *part)
 			goto terminate;
 
 	free(buffer);
-	return 0;
+	return (EOK);
 
  terminate:
 	if (buffer)
 		free(buffer);
 
-	return -1;
+	return (EIO);
 }
