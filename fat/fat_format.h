@@ -22,8 +22,6 @@
 
 #include <stdint.h>
 
-#include "disk_access.h"
-
 /*
  * Structure used as input to FAT_format and FAT_mkfs to
  * describe a FAT partition (volume).
@@ -56,13 +54,29 @@ struct FATPartition {
  * @param part pointer to the FATPartition structure describing the partition to be formatted
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on failure
+ * @return EOK on success
+ * @return EINVAL if ctx or part is null, disk geometry cannot be retrieved, or secpercluster is not a valid power of two
+ * @return EILSEQ if the volume label contains an invalid character
+ * @return ERANGE if the sectors cannot be addressed with a valid cluster size
+ * @return ENOMEM if memory for the disk sector buffer cannot be allocated
+ * @return EIO if writing to disk fails
  */
 int FAT_format(void *ctx, struct FATPartition *part);
 
 /**
  * @brief FAT_mkfs is an alias for FAT_format, it is provided for compatibility with the standard mkfs API.
+ *
+ * PARAMETERS IN
+ * @param ctx opaque I/O context provided by disk_access API
+ * @param part pointer to the FATPartition structure describing the partition to be formatted
+ *
+ * RETURNS
+ * @return EOK on success
+ * @return EINVAL if ctx or part is null, disk geometry cannot be retrieved, or secpercluster is not a valid power of two
+ * @return EILSEQ if the volume label contains an invalid character
+ * @return ERANGE if the sectors cannot be addressed with a valid cluster size
+ * @return ENOMEM if memory for the disk sector buffer cannot be allocated
+ * @return EIO if writing to disk fails
  */
 inline int FAT_mkfs(void *ctx, struct FATPartition *part)
 {

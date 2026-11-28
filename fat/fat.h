@@ -36,8 +36,11 @@
  * @param vol output structure filled with volume informations
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid or the filesystem signature is invalid
+ * @return EPERM if the volume is already mounted
+ * @return ENOMEM if memory cannot be allocated
+ * @return EIO if disk geometry or FAT reads fail
  */
 int FAT_mount(void *ctx, uint32_t first_sec_on_disk, struct FATVolume *vol);
 
@@ -48,8 +51,9 @@ int FAT_mount(void *ctx, uint32_t first_sec_on_disk, struct FATVolume *vol);
  * @param vol volume structure
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if vol is null
+ * @return EPERM if the volume is active or is not mounted
  */
 int FAT_unmount(struct FATVolume *vol);
 
@@ -64,8 +68,10 @@ int FAT_unmount(struct FATVolume *vol);
  * @param entry FAT entry return value
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid
+ * @return EIO if searching the directory entries fails
+ * @return ENOTFOUND if no valid FAT entry is found
  */
 int FAT_get_entry(struct FATVolume *vol, const char *entryname, struct FAT *entry);
 
@@ -85,8 +91,16 @@ int FAT_get_entry(struct FATVolume *vol, const char *entryname, struct FAT *entr
  * @param file attributes ATTR_*
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters or attributes are invalid
+ * @return EFTYPE if ATTR_LINK is used
+ * @return ENAMETOOLONG if a path or entry name is too long
+ * @return ENOMEM if memory cannot be allocated
+ * @return ENOENT if the containing directory does not exist
+ * @return ESYNTAX if the entry name contains invalid characters
+ * @return EEXIST if the entry already exists
+ * @return ENOSPC if no free cluster is available
+ * @return EIO if disk reads or writes fail
  */
 int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attributes);
 
@@ -102,8 +116,15 @@ int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attri
  * @param entryname standard path name string
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid
+ * @return ENAMETOOLONG if a path or entry name is too long
+ * @return ENOMEM if memory cannot be allocated
+ * @return ENOENT if the containing directory does not exist
+ * @return ESYNTAX if the link name contains invalid characters
+ * @return EEXIST if the link already exists
+ * @return ENOSPC if no free cluster is available
+ * @return EIO if disk reads or writes fail
  */
 int FAT_create_link(struct FATVolume *vol, const char *linkname, const char *entryname);
 
@@ -125,8 +146,11 @@ int FAT_create_link(struct FATVolume *vol, const char *linkname, const char *ent
  * @param attributes ATTR_*
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid
+ * @return EPERM if attributes or the entry type is not editable
+ * @return ENOTFOUND if the entry does not exist
+ * @return EIO if the directory entry cannot be written
  */
 int FAT_modify_entry_attr(struct FATVolume *vol, const char *entryname, uint8_t attributes);
 
@@ -144,8 +168,13 @@ int FAT_modify_entry_attr(struct FATVolume *vol, const char *entryname, uint8_t 
  * @param newname new name for this entry
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid
+ * @return ENOTFOUND if the entry does not exist
+ * @return EPERM if the entry type cannot be renamed
+ * @return ESYNTAX if the new name contains invalid characters
+ * @return EEXIST if the new name already exists
+ * @return EIO if the directory entry cannot be written
  */
 int FAT_rename_entry(struct FATVolume *vol, const char *entryname, const char *newname);
 
@@ -159,8 +188,11 @@ int FAT_rename_entry(struct FATVolume *vol, const char *entryname, const char *n
  * @param entryname standard path name string
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid or the cluster chain cannot be cleared
+ * @return ENOTFOUND if the entry does not exist
+ * @return EPERM if the entry type cannot be truncated
+ * @return EIO if the directory entry or FAT table cannot be written
  */
 int FAT_truncate_entry(struct FATVolume *vol, const char *entryname);
 
@@ -178,8 +210,11 @@ int FAT_truncate_entry(struct FATVolume *vol, const char *entryname);
  * @param entryname standard path name string
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid or the cluster chain cannot be cleared
+ * @return ENOTFOUND if the entry does not exist
+ * @return EPERM if the entry type cannot be deleted or a directory is not void
+ * @return EIO if disk reads or writes fail
  */
 int FAT_delete_entry(struct FATVolume *vol, const char *entryname);
 
@@ -203,8 +238,12 @@ int FAT_delete_entry(struct FATVolume *vol, const char *entryname);
  * @param readlen the actual number of bytes copied into buffer
  *
  * RETURNS
- * @return 0 on success
- * @return -ERR on failure
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid
+ * @return ENOENT if the entry does not exist
+ * @return EISDIR if the entry is a directory or volume identifier
+ * @return EOF if offset is at or beyond the file size
+ * @return EIO if disk reads or directory entry writes fail
  */
 int FAT_read(struct FATVolume *vol,
 	     const char *entryname,
@@ -230,8 +269,13 @@ int FAT_read(struct FATVolume *vol,
  * @param writelen the actual number of bytes copied into the file
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid or a FAT cluster is invalid
+ * @return ENOENT if the entry does not exist
+ * @return EISDIR if the entry is a directory, read-only, link, or volume identifier
+ * @return EOF if offset is beyond the file size
+ * @return ENOSPC if no free cluster is available
+ * @return EIO if disk reads or writes fail
  */
 int FAT_write(struct FATVolume *vol,
 	      const char *entryname,
@@ -245,8 +289,9 @@ int FAT_write(struct FATVolume *vol,
  * @param directory standard path name string
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid
+ * @return ENOENT if the directory does not exist
  */
 int FAT_list(struct FATVolume *vol, const char *directory);
 
@@ -261,8 +306,8 @@ int FAT_list(struct FATVolume *vol, const char *directory);
  * @param clusters returned available clusters
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if parameters are invalid
  */
 int FAT_available(struct FATVolume *vol, uint32_t * bytes, uint16_t * clusters);
 

@@ -20,6 +20,7 @@
 #include <ctype.h>
 #include <string.h>
 #include <stdlib.h>
+#include <errno.h>
 
 #include "fat_names.h"
 
@@ -40,6 +41,13 @@ int FAT_parse_directory(const char *directory, size_t dirlen, struct FAT_split_d
 	size_t startpos = 0, endpos = 0;
 	unsigned split_num = 0;
 	unsigned split_max = 8;
+	int retcode;
+
+	if (!directory || !split_dir)
+		return (EINVAL);
+
+	split_dir->splits = NULL;
+	split_dir->numsplits = 0;
 
 	/*
 	 * CAUTION !!! If you forgot to release memory allocated to splits, you are leaking memory.
@@ -47,7 +55,7 @@ int FAT_parse_directory(const char *directory, size_t dirlen, struct FAT_split_d
 	 */
 	split_dir->splits = malloc(split_max * DIR_NAMELEN);
 	if (!split_dir->splits)
-		return -1;
+		return (ENOMEM);
 
 	while (startpos < dirlen) {
 		while ((startpos < dirlen) && (directory[startpos] == '\\'))
@@ -60,20 +68,21 @@ int FAT_parse_directory(const char *directory, size_t dirlen, struct FAT_split_d
 		while ((endpos < dirlen) && (directory[endpos] != '\\'))
 			endpos++;
 
-		if ((endpos - startpos) > DIR_NAMELEN)
-		{
+		if ((endpos - startpos) > DIR_NAMELEN) {
 			free(split_dir->splits);
 			split_dir->splits = NULL;
 			split_dir->numsplits = 0;
-			return -1;
+			return (ENAMETOOLONG);
 		}
 
-		if (FAT_build_DIR_name(directory + startpos, endpos - startpos, &split_dir->splits[split_num*DIR_NAMELEN]))
-		{
+		retcode =
+		    FAT_build_DIR_name(directory + startpos, endpos - startpos,
+				       &split_dir->splits[split_num * DIR_NAMELEN]);
+		if (retcode != EOK) {
 			free(split_dir->splits);
 			split_dir->splits = NULL;
 			split_dir->numsplits = 0;
-			return -1;
+			return (retcode);
 		}
 
 		if (++split_num == split_max) {
@@ -83,7 +92,7 @@ int FAT_parse_directory(const char *directory, size_t dirlen, struct FAT_split_d
 				free(split_dir->splits);
 				split_dir->splits = NULL;
 				split_dir->numsplits = 0;
-				return -1;
+				return (ENOMEM);
 			}
 			split_dir->splits = new_splits;
 		}
@@ -91,11 +100,14 @@ int FAT_parse_directory(const char *directory, size_t dirlen, struct FAT_split_d
 	}
 
 	split_dir->numsplits = split_num;
-	return 0;
+	return (EOK);
 }
 
 size_t FAT_parse_directory_last(const char *directory, size_t dirlen)
 {
+	if (!directory || !dirlen)
+		return 0;
+
 	while (directory[--dirlen] != '\\') {
 		if (!dirlen)
 			break;
@@ -108,13 +120,18 @@ int FAT_build_DIR_name(const char *name, size_t len, char *output)
 {
 	size_t pos = 0;
 
-	if (len > DIR_NAMELEN)
-		return -1;
+	if (!name || !output)
+		return (EINVAL);
+
+	if (len > DIR_NAMELEN) {
+		output[0] = '\0';
+		return (ENAMETOOLONG);
+	}
 
 	while (pos < len) {
 		if (check(name[pos])) {
 			output[0] = '\0';
-			return -1;
+			return (EILSEQ);
 		}
 		output[pos] = (char)toupper(name[pos]);
 		pos++;
@@ -124,21 +141,22 @@ int FAT_build_DIR_name(const char *name, size_t len, char *output)
 	while (pos < DIR_NAMELEN)
 		output[pos++] = ' ';
 
-	return 0;
+	return (EOK);
 }
 
 int FAT_make_path_relative(const char *filename, const char *relto, char *output)
 {
 	size_t reltolen;
 	struct FAT_split_directory splitdir;
+	int retcode;
 
 	if (!filename || !relto || !output)
-		return -1;
+		return (EINVAL);
 
 	/* skip over common root path */
 	while (*filename == *relto) {
 		if (*filename == '\0')
-			return -1;
+			return (EINVAL);
 		++filename;
 		++relto;
 	}
@@ -149,8 +167,9 @@ int FAT_make_path_relative(const char *filename, const char *relto, char *output
 	 * add a step back '..' for each not-common folder, and break at the end of
 	 * the relto path.
 	 */
-	if (FAT_parse_directory(relto, reltolen, &splitdir))
-		return -1;
+	retcode = FAT_parse_directory(relto, reltolen, &splitdir);
+	if (retcode != EOK)
+		return (retcode);
 
 	while (splitdir.numsplits--) {
 		strcpy(output, "..\\");
@@ -159,10 +178,10 @@ int FAT_make_path_relative(const char *filename, const char *relto, char *output
 
 	free(splitdir.splits);
 	strcat(output, filename);
-	return 0;
+	return (EOK);
 }
 
 int FAT_check_character(char chk)
 {
-	return (check(chk)) ? -1 : 0;
+	return (check(chk)) ? (EINVAL) : (EOK);
 }

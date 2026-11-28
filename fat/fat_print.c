@@ -18,6 +18,7 @@
  */
 
 #include <stdio.h>
+#include <errno.h>
 
 #include "fat_internals.h"
 #include "fat_print.h"
@@ -82,8 +83,7 @@ void FAT_print_entry(struct FAT *entry)
 	struct FAT_time_stamp *time;
 
 	if (!entry ||
-	    (entry->DIR_Name[0] == DIR_ENTRY_LAST_FREE) ||
-	    (entry->DIR_Name[0] == DIR_ENTRY_FREE))
+	    (entry->DIR_Name[0] == DIR_ENTRY_LAST_FREE) || (entry->DIR_Name[0] == DIR_ENTRY_FREE))
 		return;
 
 	date = &entry->DIR_CrtDate;
@@ -128,14 +128,14 @@ int FAT_print_loop(struct FATVolume *vol, struct FAT *buffer)
 	unsigned i = 0;
 
 	if (!vol || !buffer)
-		return -1;
+		return (EINVAL);
 
 	for (i = 0; i < vol->FATEntriesPerSec * vol->PB.SecPerClus; i++, buffer++) {
 		if (buffer->DIR_Name[0] == 0x00) {
-			return -1;
+			return (EGENERIC);
 		}
 		FAT_print_entry(buffer);
 	}
 
-	return 0;
+	return (EOK);
 }

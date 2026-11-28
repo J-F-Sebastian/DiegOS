@@ -87,8 +87,8 @@ uint16_t FAT_get_cluster_from_table(struct FATVolume *vol, uint16_t N);
  * @param N FAT table index
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if N is out of range
  */
 int FAT_set_cluster_into_table(struct FATVolume *vol, uint16_t N, uint16_t val);
 
@@ -100,8 +100,8 @@ int FAT_set_cluster_into_table(struct FATVolume *vol, uint16_t N, uint16_t val);
  * @param N FAT table index
  *
  * RETURNS
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if N is out of range
  */
 int FAT_set_EOC_into_table(struct FATVolume *vol, uint16_t N);
 
@@ -125,8 +125,8 @@ int FAT_check_DIR_entry(struct FAT *entry);
  * @param attributes a bitmap of FAT directory entry attributes
  *
  * RETURNS
- * @return 0 if the FAT attributes are valid
- * @return -1 if the FAT attributes are not valid
+ * @return EOK if the FAT attributes are valid
+ * @return ENOENT if the FAT attributes are not valid
  */
 int FAT_check_attrib(uint8_t attributes);
 
@@ -150,12 +150,8 @@ uint16_t FAT_get_free_cluster_from_table(struct FATVolume *vol);
  * PARAMETERS IN
  * @param entry pointer to a FAT directory structure
  * @param flags a combination of FAT_TS_ flags to update the corresponding timestamp
- *
- * RETURNS
- * @return 0 on success
- * @return -1 on error
  */
-int FAT_update_timestamps(struct FAT *entry, int flags);
+void FAT_update_timestamps(struct FAT *entry, int flags);
 
 /**
  * @brief FAT_update_statistics updates counters in stats parsing the contents of a cluster
@@ -171,11 +167,7 @@ int FAT_update_timestamps(struct FAT *entry, int flags);
  *
  * PARAMETERS OUT
  * @param stats pointer to statistics
- *
- * RETURNS
- * @return 0 on success
- * @return -1 on error
  */
-int FAT_update_statistics(struct FATVolume *vol, struct FAT *buffer, struct FAT_statistics *stats);
+void FAT_update_statistics(struct FATVolume *vol, struct FAT *buffer, struct FAT_statistics *stats);
 
 #endif
