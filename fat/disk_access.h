@@ -58,8 +58,11 @@ struct disk_geometry {
  *            The API store an opaque pointer in *ctx, the caller must not be aware of its contents.
  *
  * RETURNS
- * @return 0 in case of success
- * @return -1 in case of error
+ * @return EOK in case of success
+ * @return EINVAL if dev or ctx is invalid
+ * @return ENODEV if the named device does not exist
+ * @return EPERM if the named device is not a block device
+ * @return ENOMEM if the context cannot be allocated
  */
 int disk_init(const char *dev, void **ctx);
 
@@ -73,8 +76,8 @@ int disk_init(const char *dev, void **ctx);
  * @param ctx A valid context as returned by disk_init()
  *
  * RETURNS
- * @return 0 in case of success
- * @return -1 in case of error
+ * @return EOK in case of success
+ * @return EINVAL if ctx is invalid
  */
 int disk_done(void *ctx);
 
@@ -89,8 +92,8 @@ int disk_done(void *ctx);
  * @param geom A pointer to a struct disk_geometry structure
  *
  * RETURNS
- * @return 0 in case of success
- * @return -1 in case of error
+ * @return EOK in case of success
+ * @return EINVAL if ctx or geom is invalid
  */
 int disk_get_geometry(void *ctx, struct disk_geometry *geom);
 
@@ -110,8 +113,10 @@ int disk_get_geometry(void *ctx, struct disk_geometry *geom);
  * @param buf Destination buffer
  *
  * RETURNS
- * @return 0 in case of success
- * @return -1 in case of error
+ * @return EOK in case of success
+ * @return EINVAL if ctx, buf or the sector range is invalid
+ * @return EBUSY, ENOTBLK, EPERM, EAGAIN, ENOMEM, EACCES or EIO if a device I/O
+ *         request operation fails
  */
 int disk_read(void *ctx, unsigned sec, unsigned numsec, char *buf);
 
@@ -129,8 +134,10 @@ int disk_read(void *ctx, unsigned sec, unsigned numsec, char *buf);
  * @param buf Source buffer
  *
  * RETURNS
- * @return 0 in case of success
- * @return -1 in case of error
+ * @return EOK in case of success
+ * @return EINVAL if ctx, buf or the sector range is invalid
+ * @return EBUSY, ENOTBLK, EPERM, EAGAIN, ENOMEM, EACCES or EIO if a device I/O
+ *         request operation fails
  */
 int disk_write(void *ctx, unsigned sec, unsigned numsec, const char *buf);
 

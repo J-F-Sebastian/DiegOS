@@ -20,8 +20,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <ctype.h>
+#include <errno.h>
 #include <limits.h>
+#include <types_common.h>
 
 #ifndef PATH_MAX
 #define PATH_MAX 260
@@ -71,25 +72,25 @@ static inline int diskWriteC(struct FATVolume *vol, unsigned sec, char *buf)
 #define FAT_BAD     0xFFF7U
 #define FAT_UNUSED  0
 
-static inline int FAT_cluster_isEOC(uint16_t FATContent)
+static inline BOOL FAT_cluster_isEOC(uint16_t FATContent)
 {
-	return (FATContent >= FAT_EOC) ? 1 : 0;
+	return (FATContent >= FAT_EOC) ? TRUE : FALSE;
 }
 
-static inline int FAT_cluster_isBAD(uint16_t FATContent)
+static inline BOOL FAT_cluster_isBAD(uint16_t FATContent)
 {
-	return (FATContent == FAT_BAD) ? 1 : 0;
+	return (FATContent == FAT_BAD) ? TRUE : FALSE;
 }
 
-static inline int FAT_cluster_isFREE(uint16_t FATContent)
+static inline BOOL FAT_cluster_isFREE(uint16_t FATContent)
 {
-	return (FATContent == FAT_UNUSED) ? 1 : 0;
+	return (FATContent == FAT_UNUSED) ? TRUE : FALSE;
 }
 
-static inline int FAT_cluster_isReadable(uint16_t FATContent)
+static inline BOOL FAT_cluster_isReadable(uint16_t FATContent)
 {
 	return (FAT_cluster_isEOC(FATContent) ||
-		FAT_cluster_isBAD(FATContent) || FAT_cluster_isFREE(FATContent)) ? 0 : 1;
+		FAT_cluster_isBAD(FATContent) || FAT_cluster_isFREE(FATContent)) ? FALSE : TRUE;
 }
 
 /*
@@ -155,8 +156,9 @@ static unsigned FAT_search_free_loop(const char *name, struct FAT *buffer, unsig
 
 /*
  * Read a cluster and apply the fn function to each FAT directory entry.
- * return 0 if a record was found, values are set in result
- * return -1 if a record was not found
+ * return EOK if a record was found, values are set in result
+ * return EIO if a read on disk error happened
+ * return ENOENT in no entry was found
  */
 static int FAT_dir_foreach(struct FATVolume *vol,
 			   const char *name,
@@ -172,7 +174,7 @@ static int FAT_dir_foreach(struct FATVolume *vol,
 
 	entry = (struct FAT *)vol->buffer;
 	if (diskReadC(vol, sector, vol->buffer)) {
-		return -1;
+		return (EIO);
 	}
 
 	i = fn(name, entry, items);
@@ -183,13 +185,13 @@ static int FAT_dir_foreach(struct FATVolume *vol,
 		result->offset = i % vol->FATEntriesPerSec;
 	}
 
-	return (i < items) ? 0 : -1;
+	return (i < items) ? (EOK) : (ENOENT);
 }
 
 /*
  * Search for an entry in the file system parsing directory from the root to the final name.
  * If an entry is found, its values are stored in result.
- * returns 0 on success.
+ * returns EOK on success.
  */
 static int FAT_search_DIR_entry(struct FATVolume *vol,
 				const char *directory, struct FAT_direntry_search_result *result)
@@ -197,18 +199,23 @@ static int FAT_search_DIR_entry(struct FATVolume *vol,
 	char *name;
 	size_t dirlen;
 	int found = -1;
+	int retval;
 	uint16_t cluster, contcluster;
 	struct FAT_direntry_search_result entryfound;
 	struct FAT_split_directory splitdir;
 
 	dirlen = strlen(directory);
-	if (!dirlen || (dirlen > FILENAME_MAX))
-		return -1;
+	if (!dirlen)
+		return (EINVAL);
+
+	if (dirlen > FILENAME_MAX)
+		return (ENAMETOOLONG);
 
 	contcluster = cluster = vol->PB.RootClus;
 
-	if (FAT_parse_directory(directory, dirlen, &splitdir))
-		return -1;
+	retval = FAT_parse_directory(directory, dirlen, &splitdir);
+	if (retval)
+		return (retval);
 
 	name = splitdir.splits;
 	while (splitdir.numsplits--) {
@@ -221,12 +228,12 @@ static int FAT_search_DIR_entry(struct FATVolume *vol,
 		}
 
 		if (found) {
-			return -1;
+			return (ENOENT);
 		}
 
 		if ((splitdir.numsplits) && ((entryfound.entry.DIR_Attr & ATTR_DIRECTORY) == 0)) {
 			free(splitdir.splits);
-			return -1;
+			return (ENOENT);
 		}
 
 		contcluster = cluster = entryfound.entry.DIR_FstClus;
@@ -236,7 +243,7 @@ static int FAT_search_DIR_entry(struct FATVolume *vol,
 	free(splitdir.splits);
 	entryfound.container = contcluster;
 	*result = entryfound;
-	return 0;
+	return (EOK);
 }
 
 /*
@@ -250,14 +257,14 @@ static int FAT_write_DIR_entry(struct FATVolume *vol, struct FAT_direntry_search
 	struct FAT *buf = (struct FAT *)vol->buffer;
 
 	if (diskRead(vol, entry->sector, 1, vol->buffer))
-		return -1;
+		return (EIO);
 
 	buf[entry->offset] = entry->entry;
 
 	if (diskWrite(vol, entry->sector, 1, vol->buffer))
-		return -1;
+		return (EIO);
 
-	return 0;
+	return (EOK);
 }
 
 /*
@@ -292,11 +299,15 @@ static int FAT_directory_is_void(struct FATVolume *vol, struct FAT *dir)
 	while (!FAT_cluster_isEOC(cluster)) {
 		sector = FAT_FSoC(vol, cluster);
 		if (diskReadC(vol, sector, vol->buffer))
-			return -1;
+			return (EIO);
 
 		while (entry < (struct FAT *)vol->buffer + limit) {
 			if (entry->DIR_Name[0] != DIR_ENTRY_FREE) {
-				return (entry->DIR_Name[0] == DIR_ENTRY_LAST_FREE) ? 0 : -1;
+				if (entry->DIR_Name[0] == DIR_ENTRY_LAST_FREE) {
+					return (EOK);
+				} else {
+					return (EEXIST);
+				}
 			}
 			++entry;
 		}
@@ -305,7 +316,7 @@ static int FAT_directory_is_void(struct FATVolume *vol, struct FAT *dir)
 		cluster = FAT_get_cluster_from_table(vol, cluster);
 	}
 
-	return 0;
+	return (EOK);
 }
 
 /*
@@ -317,11 +328,11 @@ static int FAT_write_FAT_table(struct FATVolume *vol)
 
 	for (i = 0; i < vol->PB.NumFATs; i++) {
 		if (diskWrite(vol, sec, vol->PB.FATSz16, (char *)vol->FAT))
-			return -1;
+			return (EIO);
 		sec += vol->PB.FATSz16;
 	}
 
-	return 0;
+	return (EOK);
 }
 
 /*
@@ -333,18 +344,18 @@ static int FAT_clear_cluster_chain(struct FATVolume *vol, struct FAT *entry)
 	uint16_t N = entry->DIR_FstClus;
 
 	if (FAT_cluster_isFREE(N) || (!entry->DIR_FileSize && !(entry->DIR_Attr & ATTR_DIRECTORY)))
-		return 0;
+		return (EOK);
 
 	while (!FAT_cluster_isEOC(N)) {
 		cluster = FAT_get_cluster_from_table(vol, N);
 
-		if (FAT_set_cluster_into_table(vol, N, (uint16_t)DIR_ENTRY_FREE))
-			return -1;
+		if (FAT_set_cluster_into_table(vol, N, (uint16_t) DIR_ENTRY_FREE))
+			return (EINVAL);
 
 		N = cluster;
 	}
 
-	return 0;
+	return (EOK);
 }
 
 /*
@@ -359,7 +370,7 @@ static int FAT_append_cluster_chain(struct FATVolume *vol, uint16_t cluster, uin
 	uint16_t freecluster = FAT_get_free_cluster_from_table(vol);
 
 	if (!freecluster) {
-		return -1;
+		return (ENOSPC);
 	}
 
 	if (cluster) {
@@ -370,7 +381,7 @@ static int FAT_append_cluster_chain(struct FATVolume *vol, uint16_t cluster, uin
 		}
 
 		if (FAT_set_cluster_into_table(vol, cluster, freecluster)) {
-			return -1;
+			return (EINVAL);
 		}
 	}
 
@@ -380,11 +391,11 @@ static int FAT_append_cluster_chain(struct FATVolume *vol, uint16_t cluster, uin
 		 * cluster chain points somewhere but not where it should.
 		 */
 		FAT_set_EOC_into_table(vol, cluster);
-		return -1;
+		return (EINVAL);
 	}
 
 	*newcluster = freecluster;
-	return 0;
+	return (EOK);
 }
 
 /**************************************************************************************************
@@ -400,31 +411,33 @@ int FAT_mount(void *ctx, uint32_t first_sec_on_disk, struct FATVolume *vol)
 	struct disk_geometry geom;
 
 	if (!ctx || !vol)
-		return -1;
+		return (EINVAL);
 
 	if (vol->flags & FLAG_MOUNTED) {
-		return -1;
+		return (EPERM);
 	}
 
 	vol->ctx = ctx;
 	vol->FirstSector = first_sec_on_disk;
 
-	/* EINVAL ? */
 	if (disk_get_geometry(ctx, &geom))
-		return -1;
+		return (EINVAL);
 
 	buffer = malloc(geom.bytes_per_sector);
 	if (!buffer)
-		return -1;
+		return (ENOMEM);
 
 	if (diskRead(vol, 0, 1, buffer)) {
 		free(buffer);
-		return -1;
+		return (EIO);
 	}
 
 	memcpy(&vol->PB, buffer, sizeof(vol->PB));
 	free(buffer);
+
 	bpb = &vol->PB;
+	if (strncmp(bpb->FilSysType, "FAT16.1 ", sizeof(bpb->FilSysType)))
+		return (EINVAL);
 
 	vol->FirstDataSector = bpb->ResvdSecCnt + (bpb->NumFATs * bpb->FATSz16);
 	vol->DataSectors = bpb->TotSec - (bpb->ResvdSecCnt + (bpb->NumFATs * bpb->FATSz16));
@@ -439,7 +452,7 @@ int FAT_mount(void *ctx, uint32_t first_sec_on_disk, struct FATVolume *vol)
 		vol->CountOfClusters = 0;
 		vol->FATSize = 0;
 		vol->FATEntriesPerSec = 0;
-		return -1;
+		return (ENOMEM);
 	}
 
 	vol->buffer = malloc(vol->BytesPerCluster);
@@ -451,7 +464,7 @@ int FAT_mount(void *ctx, uint32_t first_sec_on_disk, struct FATVolume *vol)
 		vol->CountOfClusters = 0;
 		vol->FATSize = 0;
 		vol->FATEntriesPerSec = 0;
-		return -1;
+		return (ENOMEM);
 	}
 
 	if (diskRead(vol, bpb->ResvdSecCnt, bpb->FATSz16, (char *)vol->FAT)) {
@@ -465,25 +478,25 @@ int FAT_mount(void *ctx, uint32_t first_sec_on_disk, struct FATVolume *vol)
 		vol->CountOfClusters = 0;
 		vol->FATSize = 0;
 		vol->FATEntriesPerSec = 0;
-		return -1;
+		return (EIO);
 	}
 
 	vol->flags |= FLAG_MOUNTED;
 	vol->lastFreeFATEntry = 2;
 
-	return 0;
+	return (EOK);
 }
 
 int FAT_unmount(struct FATVolume *vol)
 {
 	if (!vol)
-		return -1;
+		return (EINVAL);
 
 	if (vol->flags & FLAG_ACTIVE)
-		return -1;
+		return (EPERM);
 
 	if (!(vol->flags & FLAG_MOUNTED))
-		return -1;
+		return (EPERM);
 
 	/* flush FATs */
 	FAT_write_FAT_table(vol);
@@ -494,7 +507,7 @@ int FAT_unmount(struct FATVolume *vol)
 	vol->ctx = 0;
 	vol->flags &= ~FLAG_MOUNTED;
 
-	return 0;
+	return (EOK);
 }
 
 int FAT_get_entry(struct FATVolume *vol, const char *entryname, struct FAT *entry)
@@ -502,20 +515,20 @@ int FAT_get_entry(struct FATVolume *vol, const char *entryname, struct FAT *entr
 	struct FAT_direntry_search_result search;
 
 	if (!vol || !entryname || !entry || !strlen(entryname))
-		return -1;
+		return (EINVAL);
 
 	if (FAT_search_DIR_entry(vol, entryname, &search)) {
 		memset(entry, 0, sizeof(*entry));
-		return -1;
+		return (EIO);
 	}
 
 	if (FAT_check_DIR_entry(&search.entry) > 0) {
 		*entry = search.entry;
-		return 0;
+		return (EOK);
 	}
 
 	memset(entry, 0, sizeof(*entry));
-	return -1;
+	return (ENOTFOUND);
 }
 
 int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attributes)
@@ -528,47 +541,63 @@ int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attri
 	char *name = 0;
 	struct FAT *buffer = 0;
 	struct FAT *dirbuffer = 0;
+	int retcode = EOK;
 
 	/* Check parameters */
 	if (!vol || !entryname)
-		return -1;
+		return (EINVAL);
 
 	len = strlen(entryname);
 	if ((len < 2) || (entryname[0] != '\\'))
-		return -1;
+		return (EINVAL);
+	if (len > PATH_MAX)
+		return (ENAMETOOLONG);
 
 	/* Check attributes, links cannot be create within this function */
-	if (FAT_check_attrib(attributes) || (attributes & ATTR_LINK))
-		return -1;
+	if (FAT_check_attrib(attributes))
+		return (EINVAL);
+
+	if (attributes & ATTR_LINK)
+		return (EFTYPE);
 
 	/* Find the last folder separator */
 	pos = FAT_parse_directory_last(entryname, len);
-	if ((len - pos - 1) > sizeof(entryfound.entry.DIR_Name))
+	if ((len - pos - 1) > sizeof(entryfound.entry.DIR_Name)) {
+		retcode = ENAMETOOLONG;
 		goto terminate;
+	}
 
 	/* Copy the containing folder's name */
 	name = malloc(pos + 1);
-	if (!name)
+	if (!name) {
+		retcode = ENOMEM;
 		goto terminate;
+	}
 
 	strncpy(name, entryname, pos);
 	name[pos] = 0;
 
 	if (pos) {
 		/* Look for the container */
-		if (FAT_search_DIR_entry(vol, name, &containerfound))
+		if (FAT_search_DIR_entry(vol, name, &containerfound)) {
+			retcode = ENOENT;
 			goto terminate;
+		}
 	}
 
 	/* Build the desired entry name */
-	if (FAT_build_DIR_name(entryname + pos + 1, len - pos - 1, localname))
+	if (FAT_build_DIR_name(entryname + pos + 1, len - pos - 1, localname)) {
+		retcode = ESYNTAX;
 		goto terminate;
+	}
 
 	cluster = (pos) ? containerfound.entry.DIR_FstClus : vol->PB.RootClus;
 
 	while (!FAT_cluster_isEOC(cluster)) {
-		if (0 == FAT_dir_foreach(vol, localname, cluster, &entryfound, FAT_search_loop))
+		if (EOK == FAT_dir_foreach(vol, localname, cluster, &entryfound, FAT_search_loop)) {
+			retcode = EEXIST;
 			goto terminate;
+		}
 
 		cluster = FAT_get_cluster_from_table(vol, cluster);
 	}
@@ -580,7 +609,7 @@ int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attri
 	cluster = (pos) ? containerfound.entry.DIR_FstClus : vol->PB.RootClus;
 
 	while (!FAT_cluster_isEOC(cluster)) {
-		if (0 == FAT_dir_foreach(vol, 0, cluster, &entryfound, FAT_search_free_loop))
+		if (EOK == FAT_dir_foreach(vol, 0, cluster, &entryfound, FAT_search_free_loop))
 			break;
 
 		cluster = FAT_get_cluster_from_table(vol, cluster);
@@ -593,11 +622,15 @@ int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attri
 	 */
 	if (FAT_cluster_isEOC(cluster)) {
 		FATcluster = FAT_get_free_cluster_from_table(vol);
-		if (!FATcluster)
+		if (!FATcluster) {
+			retcode = ENOSPC;
 			goto terminate;
+		}
 
-		if (FAT_set_cluster_into_table(vol, cluster, FATcluster))
+		if (FAT_set_cluster_into_table(vol, cluster, FATcluster)) {
+			retcode = EINVAL;
 			goto terminate;
+		}
 
 		if (FAT_set_EOC_into_table(vol, FATcluster)) {
 			/*
@@ -605,17 +638,22 @@ int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attri
 			 * cluster chain points somewhere but not where it should.
 			 */
 			FAT_set_EOC_into_table(vol, cluster);
+			retcode = EINVAL;
 			goto terminate;
 		}
 
-		if (FAT_write_FAT_table(vol))
+		if (FAT_write_FAT_table(vol)) {
+			retcode = EIO;
 			goto terminate;
+		}
 
 		entryfound.sector = FAT_FSoC(vol, cluster);
 		entryfound.offset = 0;
 		entryfound.container = (pos) ? containerfound.entry.DIR_FstClus : vol->PB.RootClus;
-		if (FAT_write_FAT_table(vol))
+		if (FAT_write_FAT_table(vol)) {
+			retcode = EIO;
 			goto terminate;
+		}
 	}
 
 	/* Clear entry */
@@ -624,14 +662,15 @@ int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attri
 	entryfound.entry.DIR_Attr = attributes;
 	entryfound.entry.DIR_FstClus = 0;
 
-	if (FAT_update_timestamps(&entryfound.entry, FAT_TS_CREATE))
-		goto terminate;
+	FAT_update_timestamps(&entryfound.entry, FAT_TS_CREATE);
 
 	/* Directories need a special treatment */
 	if (attributes & ATTR_DIRECTORY) {
 		FATcluster = FAT_get_free_cluster_from_table(vol);
-		if (!FATcluster)
+		if (!FATcluster) {
+			retcode = ENOSPC;
 			goto terminate;
+		}
 
 		entryfound.entry.DIR_FstClus = FATcluster;
 
@@ -640,8 +679,10 @@ int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attri
 		 * "." and ".."
 		 */
 		dirbuffer = malloc(vol->BytesPerCluster);
-		if (!dirbuffer)
+		if (!dirbuffer) {
+			retcode = ENOMEM;
 			goto terminate;
+		}
 
 		memset(dirbuffer, 0, vol->BytesPerCluster);
 		dirbuffer[0] = entryfound.entry;
@@ -652,33 +693,47 @@ int FAT_create_entry(struct FATVolume *vol, const char *entryname, uint8_t attri
 		dirbuffer[1].DIR_Name[1] = '.';
 		dirbuffer[1].DIR_FstClus = entryfound.container;
 
-		if (diskWriteC(vol, FAT_FSoC(vol, FATcluster), (char *)dirbuffer))
+		if (diskWriteC(vol, FAT_FSoC(vol, FATcluster), (char *)dirbuffer)) {
+			retcode = EIO;
 			goto terminate;
+		}
 
 		free(dirbuffer);
 		dirbuffer = 0;
-		FAT_set_EOC_into_table(vol, FATcluster);
-		FAT_write_FAT_table(vol);
+
+		if (FAT_set_EOC_into_table(vol, FATcluster)) {
+			retcode = EINVAL;
+			goto terminate;
+		}
+
+		if (FAT_write_FAT_table(vol)) {
+			retcode = EIO;
+			goto terminate;
+		}
 	}
 
 	/* Finally update the free entry and write it to disk */
-	if (diskRead(vol, entryfound.sector, 1, vol->buffer))
+	if (diskRead(vol, entryfound.sector, 1, vol->buffer)) {
+		retcode = EIO;
 		goto terminate;
+	}
 
 	buffer = (struct FAT *)vol->buffer;
 	buffer[entryfound.offset] = entryfound.entry;
-	if (diskWrite(vol, entryfound.sector, 1, vol->buffer))
+	if (diskWrite(vol, entryfound.sector, 1, vol->buffer)) {
+		retcode = EIO;
 		goto terminate;
+	}
 
 	free(name);
-	return 0;
+	return (EOK);
 
  terminate:
 	if (name)
 		free(name);
 	if (dirbuffer)
 		free(dirbuffer);
-	return -1;
+	return retcode;
 }
 
 int FAT_create_link(struct FATVolume *vol, const char *linkname, const char *entryname)
@@ -691,47 +746,64 @@ int FAT_create_link(struct FATVolume *vol, const char *linkname, const char *ent
 	char *name = 0;
 	struct FAT *buffer = 0;
 	char *dirbuffer = 0;
+	int retcode = EOK;
 
 	/* Check parameters */
 	if (!vol || !linkname || !entryname)
-		return -1;
+		return (EINVAL);
 
 	linklen = strlen(linkname);
-	if ((linklen < 2) || (linklen > PATH_MAX) || (linkname[0] != '\\'))
-		return -1;
+	if ((linklen < 2) || (linkname[0] != '\\'))
+		return (EINVAL);
+
+	if (linklen > PATH_MAX)
+		return (ENAMETOOLONG);
 
 	entrylen = strlen(entryname);
-	if ((entrylen < 2) || (entrylen > PATH_MAX) || (entryname[0] != '\\'))
-		return -1;
+	if ((entrylen < 2) || (entryname[0] != '\\'))
+		return (EINVAL);
+
+	if (entrylen > PATH_MAX)
+		return (ENAMETOOLONG);
 
 	/* Find the last folder separator */
 	pos = FAT_parse_directory_last(linkname, linklen);
-	if ((linklen - pos - 1) > sizeof(entryfound.entry.DIR_Name))
+	if ((linklen - pos - 1) > sizeof(entryfound.entry.DIR_Name)) {
+		retcode = ENAMETOOLONG;
 		goto terminate;
+	}
 
 	/* Copy the containing folder's name */
 	name = malloc(pos + 1);
-	if (!name)
+	if (!name) {
+		retcode = ENOMEM;
 		goto terminate;
+	}
 
 	strncpy(name, linkname, pos);
 	name[pos] = 0;
 
 	if (pos) {
 		/* Look for the container */
-		if (FAT_search_DIR_entry(vol, name, &containerfound))
+		if (FAT_search_DIR_entry(vol, name, &containerfound)) {
+			retcode = ENOENT;
 			goto terminate;
+		}
 	}
 
 	/* Build the desired entry name */
-	if (FAT_build_DIR_name(linkname + pos + 1, linklen - pos - 1, localname))
+	if (FAT_build_DIR_name(linkname + pos + 1, linklen - pos - 1, localname)) {
+		retcode = ESYNTAX;
 		goto terminate;
+	}
 
 	cluster = (pos) ? containerfound.entry.DIR_FstClus : vol->PB.RootClus;
 
 	while (!FAT_cluster_isEOC(cluster)) {
-		if (0 == FAT_dir_foreach(vol, localname, cluster, &entryfound, FAT_search_loop))
+		if (EOK == FAT_dir_foreach(vol, localname, cluster, &entryfound, FAT_search_loop)) {
+			retcode = EEXIST;
 			goto terminate;
+		}
 
 		cluster = FAT_get_cluster_from_table(vol, cluster);
 	}
@@ -743,7 +815,7 @@ int FAT_create_link(struct FATVolume *vol, const char *linkname, const char *ent
 	cluster = (pos) ? containerfound.entry.DIR_FstClus : vol->PB.RootClus;
 
 	while (!FAT_cluster_isEOC(cluster)) {
-		if (0 == FAT_dir_foreach(vol, 0, cluster, &entryfound, FAT_search_free_loop))
+		if (EOK == FAT_dir_foreach(vol, 0, cluster, &entryfound, FAT_search_free_loop))
 			break;
 
 		cluster = FAT_get_cluster_from_table(vol, cluster);
@@ -756,11 +828,15 @@ int FAT_create_link(struct FATVolume *vol, const char *linkname, const char *ent
 	 */
 	if (FAT_cluster_isEOC(cluster)) {
 		FATcluster = FAT_get_free_cluster_from_table(vol);
-		if (!FATcluster)
+		if (!FATcluster) {
+			retcode = ENOSPC;
 			goto terminate;
+		}
 
-		if (FAT_set_cluster_into_table(vol, cluster, FATcluster))
+		if (FAT_set_cluster_into_table(vol, cluster, FATcluster)) {
+			retcode = EINVAL;
 			goto terminate;
+		}
 
 		if (FAT_set_EOC_into_table(vol, FATcluster)) {
 			/*
@@ -768,17 +844,22 @@ int FAT_create_link(struct FATVolume *vol, const char *linkname, const char *ent
 			 * cluster chain points somewhere but not where it should.
 			 */
 			FAT_set_EOC_into_table(vol, cluster);
+			retcode = EINVAL;
 			goto terminate;
 		}
 
-		if (FAT_write_FAT_table(vol))
+		if (FAT_write_FAT_table(vol)) {
+			retcode = EIO;
 			goto terminate;
+		}
 
 		entryfound.sector = FAT_FSoC(vol, cluster);
 		entryfound.offset = 0;
 		entryfound.container = (pos) ? containerfound.entry.DIR_FstClus : vol->PB.RootClus;
-		if (FAT_write_FAT_table(vol))
+		if (FAT_write_FAT_table(vol)) {
+			retcode = EIO;
 			goto terminate;
+		}
 	}
 
 	/* Clear entry */
@@ -787,49 +868,65 @@ int FAT_create_link(struct FATVolume *vol, const char *linkname, const char *ent
 	entryfound.entry.DIR_Attr = ATTR_LINK;
 	entryfound.entry.DIR_FileSize = (uint32_t) entrylen;
 
-	if (FAT_update_timestamps(&entryfound.entry, FAT_TS_CREATE))
-		goto terminate;
+	FAT_update_timestamps(&entryfound.entry, FAT_TS_CREATE);
 
 	/* Links need to store the file they points at */
 	FATcluster = FAT_get_free_cluster_from_table(vol);
-	if (!FATcluster)
+	if (!FATcluster) {
+		retcode = ENOSPC;
 		goto terminate;
+	}
 
 	entryfound.entry.DIR_FstClus = FATcluster;
 
 	dirbuffer = malloc(vol->BytesPerCluster);
-	if (!dirbuffer)
+	if (!dirbuffer) {
+		retcode = ENOMEM;
 		goto terminate;
+	}
 
 	memset(dirbuffer, 0, vol->BytesPerCluster);
 	strncpy(dirbuffer, entryname, entrylen);
 
-	if (diskWriteC(vol, FAT_FSoC(vol, FATcluster), dirbuffer))
+	if (diskWriteC(vol, FAT_FSoC(vol, FATcluster), dirbuffer)) {
+		retcode = EIO;
 		goto terminate;
+	}
 
 	free(dirbuffer);
 	dirbuffer = 0;
-	FAT_set_EOC_into_table(vol, FATcluster);
-	FAT_write_FAT_table(vol);
+	if (FAT_set_EOC_into_table(vol, FATcluster)) {
+		retcode = EINVAL;
+		goto terminate;
+	}
+
+	if (FAT_write_FAT_table(vol)) {
+		retcode = EIO;
+		goto terminate;
+	}
 
 	/* Finally update the free entry and write it to disk */
-	if (diskRead(vol, entryfound.sector, 1, vol->buffer))
+	if (diskRead(vol, entryfound.sector, 1, vol->buffer)) {
+		retcode = EIO;
 		goto terminate;
+	}
 
 	buffer = (struct FAT *)vol->buffer;
 	buffer[entryfound.offset] = entryfound.entry;
-	if (diskWrite(vol, entryfound.sector, 1, vol->buffer))
+	if (diskWrite(vol, entryfound.sector, 1, vol->buffer)) {
+		retcode = EIO;
 		goto terminate;
+	}
 
 	free(name);
-	return 0;
+	return (EOK);
 
  terminate:
 	if (name)
 		free(name);
 	if (dirbuffer)
 		free(dirbuffer);
-	return -1;
+	return (retcode);
 }
 
 int FAT_modify_entry_attr(struct FATVolume *vol, const char *entryname, uint8_t attributes)
@@ -838,20 +935,20 @@ int FAT_modify_entry_attr(struct FATVolume *vol, const char *entryname, uint8_t 
 	const uint8_t allowed = (ATTR_READ_ONLY | ATTR_HIDDEN | ATTR_SYSTEM);
 
 	if (!vol || !entryname)
-		return -1;
+		return (EINVAL);
 
 	/*
 	 * Only a sub set of flags can be set, namely READ_ONLY, HIDDEN, SYSTEM.
 	 * Other flags cannot be edited directly.
 	 */
 	if (attributes & ~allowed)
-		return -1;
+		return (EPERM);
 
 	if (FAT_search_DIR_entry(vol, entryname, &result))
-		return -1;
+		return (ENOTFOUND);
 
 	if (result.entry.DIR_Attr & (ATTR_LINK | ATTR_VOLUME_ID))
-		return -1;
+		return (EPERM);
 
 	/* clear and set attributes */
 	result.entry.DIR_Attr &= ~allowed;
@@ -868,24 +965,24 @@ int FAT_rename_entry(struct FATVolume *vol, const char *entryname, const char *n
 	const uint8_t NOT_ALLOWED = (ATTR_SYSTEM | ATTR_VOLUME_ID);
 
 	if (!vol || !entryname || !newname)
-		return -1;
+		return (EINVAL);
 
 	if (FAT_search_DIR_entry(vol, entryname, &entry))
-		return -1;
+		return (ENOTFOUND);
 
 	if (entry.entry.DIR_Attr & NOT_ALLOWED)
-		return -1;
+		return (EPERM);
 
 	/* Build the desired new entry name */
 	if (FAT_build_DIR_name(newname, strlen(newname), localname))
-		return -1;
+		return (ESYNTAX);
 
 	/* if container is not null the entry is not in the root directory */
 	cluster = entry.container;
 
 	while (!FAT_cluster_isEOC(cluster)) {
-		if (0 == FAT_dir_foreach(vol, localname, cluster, &renentry, FAT_search_loop))
-			return -1;
+		if (EOK == FAT_dir_foreach(vol, localname, cluster, &renentry, FAT_search_loop))
+			return (EEXIST);
 
 		cluster = FAT_get_cluster_from_table(vol, cluster);
 	}
@@ -902,21 +999,27 @@ int FAT_truncate_entry(struct FATVolume *vol, const char *entryname)
 	    (ATTR_READ_ONLY | ATTR_SYSTEM | ATTR_DIRECTORY | ATTR_VOLUME_ID);
 
 	if (!vol || !entryname)
-		return -1;
+		return (EINVAL);
 
 	if (FAT_search_DIR_entry(vol, entryname, &entry))
-		return -1;
+		return (ENOTFOUND);
 
 	if (entry.entry.DIR_Attr & NOT_ALLOWED)
-		return -1;
+		return (EPERM);
 
 	if (FAT_clear_cluster_chain(vol, &entry.entry))
-		return -1;
+		return (EINVAL);
 
 	entry.entry.DIR_FstClus = DIR_ENTRY_LAST_FREE;
 	entry.entry.DIR_FileSize = 0;
 
-	return (FAT_write_DIR_entry(vol, &entry) || FAT_write_FAT_table(vol));
+	if (FAT_write_DIR_entry(vol, &entry))
+		return (EIO);
+
+	if (FAT_write_FAT_table(vol))
+		return (EIO);
+
+	return (EOK);
 }
 
 int FAT_delete_entry(struct FATVolume *vol, const char *entryname)
@@ -925,31 +1028,31 @@ int FAT_delete_entry(struct FATVolume *vol, const char *entryname)
 	const uint8_t NOT_ALLOWED = (ATTR_READ_ONLY | ATTR_SYSTEM | ATTR_VOLUME_ID);
 
 	if (!vol || !entryname)
-		return -1;
+		return (EINVAL);
 
 	if (FAT_search_DIR_entry(vol, entryname, &entry))
-		return -1;
+		return (ENOTFOUND);
 
 	if (entry.entry.DIR_Attr & NOT_ALLOWED)
-		return -1;
+		return (EPERM);
 
 	if (entry.entry.DIR_Attr & ATTR_DIRECTORY) {
 		if (FAT_directory_is_void(vol, &entry.entry))
-			return -1;
+			return (EPERM);
 	}
 
 	entry.entry.DIR_Name[0] = DIR_ENTRY_FREE;
 
 	if (FAT_write_DIR_entry(vol, &entry))
-		return -1;
+		return (EIO);
 
 	if (FAT_clear_cluster_chain(vol, &entry.entry))
-		return -1;
+		return (EINVAL);
 
 	if (FAT_write_FAT_table(vol))
-		return -1;
+		return (EIO);
 
-	return 0;
+	return (EOK);
 }
 
 static void FAT_print_statistics(struct FAT_statistics *stats)
@@ -970,24 +1073,24 @@ int FAT_list(struct FATVolume *vol, const char *directory)
 	struct FAT_statistics stats = { 0, 0, 0, 0, 0 };
 
 	if (!vol || !directory)
-		return -1;
+		return (EINVAL);
 
 	if ((directory[0] == '\\') && (directory[1] == '\0')) {
 		/* Search the root directory */
 		FAT_list_cluster(vol, vol->PB.RootClus, &stats);
 		FAT_print_statistics(&stats);
-		return 0;
+		return (EOK);
 	}
 
 	if (FAT_search_DIR_entry(vol, directory, &search)) {
-		return -1;
+		return (ENOENT);
 	}
 
 	if ((search.entry.DIR_Attr & ATTR_DIRECTORY) == 0) {
 		FAT_print_entry(&search.entry);
 		printf("\t\t1 Files\n");
 		printf("\t\t0 Directory\n");
-		return 0;
+		return (EOK);
 	}
 
 	cluster = search.entry.DIR_FstClus;
@@ -998,7 +1101,7 @@ int FAT_list(struct FATVolume *vol, const char *directory)
 	}
 
 	FAT_print_statistics(&stats);
-	return 0;
+	return (EOK);
 }
 
 int FAT_read(struct FATVolume *vol,
@@ -1010,22 +1113,19 @@ int FAT_read(struct FATVolume *vol,
 	uint16_t cluster = 0;
 
 	if (!vol || !entryname || !buffer || !buflen || !readlen)
-		return -1;
+		return (EINVAL);
 
 	*readlen = 0;
 	if (FAT_search_DIR_entry(vol, entryname, &search)) {
-		/* ENOENT */
-		return -1;
+		return (ENOENT);
 	}
 
 	if (search.entry.DIR_Attr & (ATTR_DIRECTORY | ATTR_VOLUME_ID)) {
-		/* EISDIR */
-		return -1;
+		return (EISDIR);
 	}
 
 	if (search.entry.DIR_FileSize <= offset) {
-		/* EOF */
-		return 0;
+		return (EOF);
 	}
 
 	/* Trim buffer size */
@@ -1051,20 +1151,19 @@ int FAT_read(struct FATVolume *vol,
 
 	cluster = FAT_lookup_FAT_table(vol, &search.entry, offset);
 	if (!FAT_cluster_isReadable(cluster)) {
-		/* EIO or EOF */
-		return -1;
+		return (EIO);
 	}
 	sector = FAT_FSoC(vol, cluster);
 
-	if (FAT_update_timestamps(&search.entry, FAT_TS_READ) || FAT_write_DIR_entry(vol, &search)) {
-		/* EIO */
-		return -1;
+	FAT_update_timestamps(&search.entry, FAT_TS_READ);
+
+	if (FAT_write_DIR_entry(vol, &search)) {
+		return (EIO);
 	}
 
 	if (offset % vol->BytesPerCluster) {
 		if (diskReadC(vol, sector, vol->buffer))
-			return -1;
-		/* EIO */
+			return (EIO);
 
 		/* prune the offset to be relative to the starting sector */
 		offset %= vol->BytesPerCluster;
@@ -1072,7 +1171,7 @@ int FAT_read(struct FATVolume *vol,
 		*readlen += MIN(buflen, vol->BytesPerCluster - offset);
 		buflen -= MIN(buflen, vol->BytesPerCluster - offset);
 		if (!buflen)
-			return 0;
+			return (EOK);
 
 		buffer += MIN(buflen, vol->BytesPerCluster - offset);
 		cluster = FAT_get_cluster_from_table(vol, cluster);
@@ -1083,14 +1182,13 @@ int FAT_read(struct FATVolume *vol,
 		if (!FAT_cluster_isReadable(cluster)) {
 			/* EIO or EOK */
 			if (FAT_cluster_isEOC(cluster))
-				return 0;
+				return (EOK);
 
-			return -1;
+			return (EIO);
 		}
 
 		if (diskReadC(vol, sector, vol->buffer))
-			return -1;
-		/* EIO */
+			return (EIO);
 
 		memcpy(buffer, vol->buffer, vol->BytesPerCluster);
 		*readlen += vol->BytesPerCluster;
@@ -1106,22 +1204,20 @@ int FAT_read(struct FATVolume *vol,
 		 * We are left with a final read of one cluster
 		 */
 		if (!FAT_cluster_isReadable(cluster)) {
-			/* EIO or EOK */
 			if (FAT_cluster_isEOC(cluster))
-				return 0;
+				return (EOK);
 
-			return -1;
+			return (EIO);
 		}
 
 		if (diskReadC(vol, sector, vol->buffer))
-			return -1;
-		/* EIO */
+			return (EIO);
 
 		memcpy(buffer, vol->buffer, buflen);
 		*readlen += buflen;
 	}
 
-	return 0;
+	return (EOK);
 }
 
 /*
@@ -1145,23 +1241,26 @@ FAT_write_get_first(unsigned filepos,
 		    struct FATVolume *vol, struct FAT *entry, uint16_t *newcluster)
 {
 	uint16_t cluster = FAT_lookup_FAT_table(vol, entry, filepos);
+	int retval;
 
 	/*
 	 * clusters 0 and 1 are reserved; cluster 0 is stored in FAT entries for void files.
 	 * EOC means the offset requires a new free cluster to be appended.
 	 */
 	if (FAT_cluster_isFREE(cluster)) {
-		return (FAT_append_cluster_chain(vol, 0, newcluster)) ? -1 : 1;
+		retval = FAT_append_cluster_chain(vol, 0, newcluster);
+		return (retval) ? retval : 1;
 	}
 	if (FAT_cluster_isEOC(cluster)) {
-		return (FAT_append_cluster_chain(vol, entry->DIR_FstClus, newcluster)) ? -1 : 1;
+		retval = FAT_append_cluster_chain(vol, entry->DIR_FstClus, newcluster);
+		return (retval) ? retval : 1;
 	}
 	if (FAT_cluster_isBAD(cluster)) {
-		return -1;
+		return (EINVAL);
 	}
 
 	*newcluster = cluster;
-	return 0;
+	return (EOK);
 }
 
 static int FAT_write_get_next(uint16_t cluster, struct FATVolume *vol, uint16_t *newcluster)
@@ -1170,7 +1269,7 @@ static int FAT_write_get_next(uint16_t cluster, struct FATVolume *vol, uint16_t 
 
 	/* This is the last cluster in the chain */
 	if (FAT_cluster_isEOC(FATContent)) {
-		return (FAT_append_cluster_chain(vol, cluster, newcluster)) ? -1 : 1;
+		return (FAT_append_cluster_chain(vol, cluster, newcluster));
 	} else if (FAT_cluster_isBAD(FATContent) || FAT_cluster_isFREE(FATContent)) {
 		return -1;
 	}
@@ -1191,18 +1290,16 @@ int FAT_write(struct FATVolume *vol,
 	uint32_t filepos;
 
 	if (!vol || !entryname || !buffer || !buflen || !writelen)
-		return -1;
+		return (EINVAL);
 
 	*writelen = 0;
 
 	if (FAT_search_DIR_entry(vol, entryname, &search)) {
-		/* ENOENT */
-		return -1;
+		return (ENOENT);
 	}
 
 	if (search.entry.DIR_Attr & (ATTR_DIRECTORY | ATTR_READ_ONLY | ATTR_LINK | ATTR_VOLUME_ID)) {
-		/* EISDIR */
-		return -1;
+		return (EISDIR);
 	}
 
 	/*
@@ -1211,8 +1308,7 @@ int FAT_write(struct FATVolume *vol,
 	 * to append data.
 	 */
 	if (search.entry.DIR_FileSize < offset) {
-		/* EOF */
-		return -1;
+		return (EOF);
 	}
 	filepos = offset;
 
@@ -1235,8 +1331,7 @@ int FAT_write(struct FATVolume *vol,
 
 	appended = FAT_write_get_first(filepos, vol, &search.entry, &cluster);
 	if (appended < 0) {
-		/* EIO or EOF */
-		return -1;
+		return (appended);
 	} else if ((appended > 0) && (filepos < vol->BytesPerCluster)) {
 		search.entry.DIR_FstClus = cluster;
 	}
@@ -1245,16 +1340,14 @@ int FAT_write(struct FATVolume *vol,
 
 	if (offset % vol->BytesPerCluster) {
 		if (diskReadC(vol, sector, vol->buffer)) {
-			/* EIO ? */
-			return -1;
+			return (EIO);
 		}
 
 		/* prune the offset to be relative to the starting sector */
 		offset %= vol->BytesPerCluster;
 		memcpy(vol->buffer + offset, buffer, MIN(buflen, vol->BytesPerCluster - offset));
 		if (diskWriteC(vol, sector, vol->buffer)) {
-			/* EIO ? */
-			return -1;
+			return (EIO);
 		}
 		buffer += MIN(buflen, vol->BytesPerCluster - offset);
 		filepos += MIN(buflen, vol->BytesPerCluster - offset);
@@ -1262,13 +1355,12 @@ int FAT_write(struct FATVolume *vol,
 		*writelen = origbuflen - buflen;
 		if (!buflen) {
 			FAT_write_update_on_disk(appended, filepos, vol, &search);
-			return 0;
+			return (EOK);
 		}
 		appended = FAT_write_get_next(cluster, vol, &cluster);
 		if (appended < 0) {
 			FAT_write_update_on_disk(appended, filepos, vol, &search);
-			/* EIO */
-			return -1;
+			return (EIO);
 		}
 		sector = FAT_FSoC(vol, cluster);
 	}
@@ -1276,9 +1368,8 @@ int FAT_write(struct FATVolume *vol,
 	while (buflen >= vol->BytesPerCluster) {
 		memcpy(vol->buffer, buffer, vol->BytesPerCluster);
 		if (diskWriteC(vol, sector, buffer)) {
-			/* EIO */
 			FAT_write_update_on_disk(appended, filepos, vol, &search);
-			return -1;
+			return (EIO);
 		}
 
 		filepos += vol->BytesPerCluster;
@@ -1292,8 +1383,7 @@ int FAT_write(struct FATVolume *vol,
 		appended = FAT_write_get_next(cluster, vol, &cluster);
 		if (appended < 0) {
 			FAT_write_update_on_disk(appended, filepos, vol, &search);
-			/* EIO */
-			return -1;
+			return (EIO);
 		}
 		sector = FAT_FSoC(vol, cluster);
 	}
@@ -1303,24 +1393,22 @@ int FAT_write(struct FATVolume *vol,
 		 * We are left with a final write of one cluster
 		 */
 		if (diskReadC(vol, sector, vol->buffer)) {
-			/* EIO */
 			FAT_write_update_on_disk(appended, filepos, vol, &search);
-			return -1;
+			return (EIO);
 		}
 		memcpy(vol->buffer, buffer, buflen);
 		if (appended)
 			memset(vol->buffer + buflen, 0, vol->BytesPerCluster - buflen);
 		if (diskWriteC(vol, sector, vol->buffer)) {
-			/* EIO */
 			FAT_write_update_on_disk(appended, filepos, vol, &search);
-			return -1;
+			return (EIO);
 		}
 		filepos += buflen;
 	}
 
 	*writelen = origbuflen;
 	FAT_write_update_on_disk(appended, filepos, vol, &search);
-	return 0;
+	return (EOK);
 }
 
 int FAT_available(struct FATVolume *vol, uint32_t *bytes, uint16_t *clusters)
@@ -1329,7 +1417,7 @@ int FAT_available(struct FATVolume *vol, uint32_t *bytes, uint16_t *clusters)
 	uint16_t freeclusters = 0;
 
 	if (!vol || !vol->FAT || !(bytes || clusters))
-		return -1;
+		return (EINVAL);
 
 	for (i = 2; i < vol->FATSize; i++)
 		if (FAT_cluster_isFREE(vol->FAT[i]))
@@ -1340,5 +1428,5 @@ int FAT_available(struct FATVolume *vol, uint32_t *bytes, uint16_t *clusters)
 	if (bytes)
 		*bytes = freeclusters * vol->BytesPerCluster;
 
-	return 0;
+	return (EOK);
 }

@@ -39,8 +39,10 @@
  * PARAMETERS OUT
  * @param bpb pointer to a Boot Sector BPB data structure
  *
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if the disk geometry cannot be retrieved
+ * @return ENOMEM if no memory can be allocated to load the BPB from disk
+ * @return EIO if I/O from disk fails
  */
 int BPB_read(void *ctx, struct BPB *bpb);
 
@@ -54,8 +56,10 @@ int BPB_read(void *ctx, struct BPB *bpb);
  * @param ctx disk access API context
  * @param bpb pointer to a Boot Sector BPB data structure
  *
- * @return 0 on success
- * @return -1 on error
+ * @return EOK on success
+ * @return EINVAL if the disk geometry cannot be retrieved
+ * @return ENOMEM if no memory can be allocated to load the BPB from disk
+ * @return EIO if I/O from disk fails
  */
 int BPB_write(void *ctx, const struct BPB *bpb);
 
