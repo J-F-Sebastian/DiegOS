@@ -105,4 +105,8 @@ const char *errno2str(int errno);
 
 #define EGENERIC      (-99)	/* generic error */
 
+/* The following errors are specific to DiegOS. */
+#define ENOTFOUND     (-100)	/* object not found */
+#define ESYNTAX       (-101)	/* wrong syntax in a string (filename, command, prompt, etc.) */
+
 #endif

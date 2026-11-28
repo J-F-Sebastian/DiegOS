@@ -251,6 +251,15 @@ const char *errno2str(int errno)
 	case EGENERIC:
 		errmsg = "generic error";
 		break;
+	case ENOTFOUND:
+		errmsg = "object not found";
+		break;
+	case ESYNTAX:
+		errmsg = "syntax error";
+		break;
+	default:
+		errmsg = "not an errno";
+		break;
 	}
 
 	return (errmsg);
