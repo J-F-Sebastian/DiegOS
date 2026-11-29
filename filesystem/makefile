@@ -1,6 +1,6 @@
 include $(WSROOT)/build/makefiles/makefile.master
 
-OBJS = fs.o partition.o
+OBJS = fs.o fs_print.o partition.o
 
 OBJSO = $(addprefix $(OBJPREFIX)/, $(OBJS))
 
