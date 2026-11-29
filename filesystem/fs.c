@@ -34,63 +34,6 @@
 static LIST_STATIC_INIT(partitions_list);
 static LIST_STATIC_INIT(volumes_list);
 
-#if 0
-static void test(void)
-{
-	int status = EOK;
-	int retcode;
-	partition_t *part = list_head(&partitions_list);
-	device_t *dev = part->dev;
-	static char buffer[512], compare[512];
-	unsigned i = 0;
-	unsigned j;
-
-	while (i < 2880) {
-		status = device_io_rq_lock(dev);
-		if (status != EOK) {
-			printf("%s ERROR 1 sector %d\n", __FUNCTION__, i);
-			return;
-		}
-
-		for (j = 0; j < 8; j++, i++) {
-			memset(buffer, (0x21 + i) & 0xFF, sizeof(buffer));
-			status = device_io_rq_add_read(dev, buffer, sizeof(buffer), i, 1);
-			if (status != EOK) {
-				device_io_rq_unlock(dev);
-				printf("%s ERROR 2 sector %d\n", __FUNCTION__, i);
-				return;
-			}
-			status = device_io_rq_add_write(dev, compare, sizeof(compare), i, 1);
-			if (status != EOK) {
-				device_io_rq_unlock(dev);
-				printf("%s ERROR 3 sector %d\n", __FUNCTION__, i);
-				return;
-			}
-		}
-
-		status = device_io_rq_commit(dev, &retcode);
-
-		if (status != EOK) {
-			printf("%s ERROR 4 sector %d\n", __FUNCTION__, i);
-		}
-
-		if (retcode != EOK) {
-			printf("%s ERROR 5 sector %d\n", __FUNCTION__, i);
-		}
-
-		status = device_io_rq_unlock(dev);
-
-		if (status != EOK) {
-			printf("%s ERROR 6 sector %d\n", __FUNCTION__, i);
-		}
-
-		if (memcmp(buffer, compare, sizeof(compare))) {
-			printf("%s ERROR 7 sector %d\n", __FUNCTION__, i);
-		}
-	}
-}
-#endif
-
 int fs_search_for_partitions(device_t *dev, unsigned dsk)
 {
 	int status = EOK;
@@ -126,6 +69,7 @@ int fs_search_for_partitions(device_t *dev, unsigned dsk)
 	if ((pbpb->boot_signature[0] == (char)0x55) &&
 	    (pbpb->boot_signature[1] == (char)0xAA) &&
 	    (strncmp(pbpb->BS_FilSysType, "FAT16.1 ", sizeof(pbpb->BS_FilSysType)) == 0)) {
+
 		/* Floppy disk image with FAT16.1 file system */
 		partpriv = malloc(sizeof(*partpriv));
 		if (!partpriv) {
@@ -147,8 +91,9 @@ int fs_search_for_partitions(device_t *dev, unsigned dsk)
 			free(partpriv);
 			return (EPERM);
 		}
-		//printf("Add %s file system is %8.8s OS is %8.8s\n", part->name,
-		//     pbpb->BS_FilSysType, pbpb->BS_OEMName);
+
+		print_BPB(pbpb);
+
 		printf("Add %s\n", partpriv->partition.name);
 	} else {
 		/*
