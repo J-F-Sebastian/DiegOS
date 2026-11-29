@@ -20,6 +20,13 @@
 #ifndef _FS_DUMP_H_
 #define _FS_DUMP_H_
 
+#include <fs/bpb_data.h>
+#include <fs/mbr_data.h>
+
+void print_BPB(struct BPB *BootParamBlock);
+
+void print_MBR(struct MBR *BootParamBlock);
+
 void dump_volumes_list(void);
 
 void dump_partitions_list(void);
