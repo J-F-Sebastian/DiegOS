@@ -46,4 +46,12 @@ typedef struct partition {
 	uint64_t end_sector;
 } partition_t;
 
+typedef struct partition_cdp {
+	char controller[12];
+	uint8_t disk;
+	uint8_t partition;
+} partition_cdp_t;
+
+int partition_name2cdp(const char *partname, partition_cdp_t * cdp);
+
 #endif
