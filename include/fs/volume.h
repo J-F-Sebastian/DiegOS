@@ -30,8 +30,13 @@ enum {
 };
 
 typedef struct volume {
+	/* Pointer to a partition structure */
 	partition_t *partition;
+	/* Pointer to opaque context */
+	void *opaque;
+	/* Volume flags (see enum above) */
 	int flags;
+	/* The mount point letter */
 	char mount_letter;
 } volume_t;
 
