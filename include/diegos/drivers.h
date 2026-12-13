@@ -98,6 +98,15 @@ enum uart_ioctrl {
 	UART_SET_BITS
 };
 
+enum blk_ioctrl {
+	/* Retrieve the block device's geometry as Cylinders, Heads, Sectors; 3 unsigned */
+	BLK_GET_GEOM,
+	/* Retrieve the block device's size (in sectors) as one LBA value;  1 long long unsigned */
+	BLK_GET_LBA,
+	/* Retrieve the block device sector size (in bytes);  1 unsigned */
+	BLK_GET_SEC
+};
+
 int driver_def_ok(unsigned unitno);
 
 int driver_def_error(unsigned unitno);
