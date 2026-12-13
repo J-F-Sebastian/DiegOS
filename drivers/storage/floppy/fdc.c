@@ -265,7 +265,7 @@ static int wait_for_state(enum floppy_FSM state, const char *msg)
 		kdrvprintf("%s failed waiting for FSM state %s", msg, fsm_names[state]);
 	}
 
-	return (controller_ctx.fsm == state) ? EOK : EIO;
+	return (controller_ctx.fsm == state) ? (EOK) : (EIO);
 }
 
 static void floppy_motor_on(void)
@@ -1044,6 +1044,43 @@ static int fdc_stop(unsigned unitno)
 	return (retval);
 }
 
+static int fdc_ioctrl(void *data, unsigned opcode, unsigned unitno)
+{
+	unsigned *decode = (unsigned *)data;
+
+	if (unitno > 1)
+		return (ENXIO);
+
+	if (!data) {
+		return (EINVAL);
+	}
+
+	if (!current_type[unitno]) {
+		return (EINVAL);
+	}
+
+	switch (opcode) {
+	case BLK_GET_GEOM:
+		/*
+		 * CHS returned as unsinged integers
+		 */
+		*decode++ = current_type[unitno]->cyls;
+		*decode++ = 2;
+		*decode++ = current_type[unitno]->secpt;
+		return (EOK);
+
+	case BLK_GET_LBA:
+		*(uint64_t *) (data) = current_type[unitno]->cyls * 2 * current_type[unitno]->secpt;
+		return (EOK);
+
+	case BLK_GET_SEC:
+		*decode = BLOCK_SIZE;
+		return (EOK);
+	}
+
+	return (EINVAL);
+}
+
 static unsigned fdc_status(unsigned unitno)
 {
 	if (unitno > 1)
@@ -1216,7 +1253,7 @@ block_driver_t fdc_drv = {
 		.start_fn = fdc_start,
 		.stop_fn = fdc_stop,
 		.done_fn = fdc_done,
-		.ioctrl_fn = NULL,
+		.ioctrl_fn = fdc_ioctrl,
 		.status_fn = fdc_status,
 		.poll_fn = NULL},
 	.block_size = BLOCK_SIZE,
