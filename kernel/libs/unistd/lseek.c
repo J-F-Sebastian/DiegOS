@@ -18,10 +18,76 @@
  */
 
 #include <unistd.h>
+#include <errno.h>
+#include "fdescr_private.h"
 
-off_t lseek(int fd, off_t offset, int _whence)
+off_t lseek(int fd, off_t offset, int whence)
 {
-	if ((STDIN_FILENO == fd) || (STDOUT_FILENO == fd) || (STDERR_FILENO == fd)) {
+	struct fd_data *fddata = fdget(fd);
+	if (!fddata) {
+		errno = EBADF;
+		return ((off_t) - 1);
+	}
+
+	if (!(fddata->flags & FD_DATA_IS_INUSE)) {
+		errno = EBADF;
+		return ((off_t) - 1);
+	}
+
+	if (fddata->flags & FD_DATA_IS_RAW) {
+		if (fddata->rawdev->header.type != DEV_TYPE_BLOCK) {
+			/*
+			 * No FS implementation right now!
+			 */
+			errno = ENOSYS;
+			return ((off_t) - 1);
+		}
+	}
+
+	if ((whence != SEEK_SET) && (whence != SEEK_CUR) && (whence != SEEK_END)) {
+		errno = EINVAL;
+		return ((off_t) - 1);
+	}
+
+	switch (whence) {
+	case SEEK_SET:
+		if (offset < 0) {
+			errno = EINVAL;
+			return ((off_t) - 1);
+		}
+		if ((offset / fddata->rawdev_blocksize) >= fddata->rawdev_blockcount) {
+			errno = EINVAL;
+			return ((off_t) - 1);
+		}
+		fddata->rawdev_blockpos = (offset / fddata->rawdev_blocksize);
+		fddata->rawdev_blockoffset = (offset % fddata->rawdev_blocksize);
+		break;
+	case SEEK_CUR:
+		if ((offset < 0)
+		    && ((fddata->rawdev_blockpos == 0)
+			&& (fddata->rawdev_blockoffset + offset < 0))) {
+			errno = EINVAL;
+			return ((off_t) - 1);
+		}
+		fddata->rawdev_blockpos +=
+		    ((fddata->rawdev_blockoffset + offset) / fddata->rawdev_blocksize);
+		fddata->rawdev_blockoffset =
+		    ((fddata->rawdev_blockoffset + offset) % fddata->rawdev_blocksize);
+		break;
+	case SEEK_END:
+		if (offset > 0) {
+			errno = EINVAL;
+			return ((off_t) - 1);
+		}
+		fddata->rawdev_blockpos =
+		    ((fddata->rawdev_blocksize * fddata->rawdev_blockcount + offset -
+		      1) / fddata->rawdev_blocksize);
+		fddata->rawdev_blockoffset =
+		    ((fddata->rawdev_blocksize * fddata->rawdev_blockcount + offset -
+		      1) % fddata->rawdev_blocksize);
+		break;
+	default:
+		errno = EINVAL;
 		return ((off_t) - 1);
 	}
 

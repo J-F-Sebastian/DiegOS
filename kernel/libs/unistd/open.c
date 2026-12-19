@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <diegos/drivers_ioctl.h>
 #include "fdescr_private.h"
 
 #define DEV_PATH "/dev"
@@ -28,10 +29,12 @@
 int open(const char *filename, int flags, int perms)
 {
 	unsigned fd, flg;
+	struct fd_data *fddata = fdget(0);
+	device_t *ptr = NULL;
 
 	if (!filename) {
 		errno = EINVAL;
-		return (-1);
+		return (EINVAL);
 	}
 
 	/*
@@ -39,20 +42,25 @@ int open(const char *filename, int flags, int perms)
 	 */
 	if (strncmp(filename, DEV_PATH, sizeof(DEV_PATH) - 1)) {
 		errno = EACCES;
-		return (-1);
+		return (EACCES);
 	}
 
 	/*
 	 * To be added: exclusive access, multiple same-name opens
 	 */
 
-	for (fd = 0; (fd < NELEMENTS(fdarray)) && (fdarray[fd].flags & FD_DATA_IS_INUSE); fd++) {
-	};
-
-	if (NELEMENTS(fdarray) == fd) {
-		errno = ENFILE;
-		return (-1);
+	for (fddata = fdget(0), fd = 0; fddata; fddata++, fd++) {
+		if ((fddata->flags & FD_DATA_IS_INUSE) == 0) {
+			break;
+		}
 	}
+
+	if (!fddata) {
+		errno = ENFILE;
+		return (ENFILE);
+	}
+
+	memset(fddata, 0, sizeof(struct fd_data));
 
 	switch (flags & 0xFF) {
 	case O_WRONLY:
@@ -66,28 +74,68 @@ int open(const char *filename, int flags, int perms)
 		break;
 	default:
 		errno = EINVAL;
-		return (-1);
+		return (EINVAL);
 	}
 
-	fdarray[fd].absfname = malloc(strlen(filename));
-	if (!fdarray[fd].absfname) {
-		return (-1);
+	if (flags & O_CREAT) {
+		errno = EACCES;
+		return (EACCES);
 	}
 
-	fdarray[fd].rawdev = device_lookup_name(filename + sizeof(DEV_PATH));
+	fddata->rawdev = device_lookup_name(filename + sizeof(DEV_PATH));
 
-	if (!fdarray[fd].rawdev) {
-		free(fdarray[fd].absfname);
-		fdarray[fd].absfname = NULL;
+	if (!fddata->rawdev) {
+		fddata->absfname = NULL;
 		errno = ENXIO;
-		return (-1);
+		return (ENXIO);
 	}
 
+	ptr = fddata->rawdev;
 	flg |= FD_DATA_IS_RAW;
 
-	strcpy(fdarray[fd].absfname, filename);
-	fdarray[fd].flags = flg;
-	fdarray[fd].flags |= FD_DATA_IS_INUSE;
+	if (ptr->header.type == DEV_TYPE_BLOCK) {
+
+		if (EOK !=
+		    ptr->cmn->ioctrl_fn(&fddata->rawdev_blockcount, BLK_GET_LBA,
+					ptr->header.unitno)) {
+			fddata->rawdev_blockcount = 0;
+			errno = ENXIO;
+			return (ENXIO);
+		}
+
+		if (EOK !=
+		    ptr->cmn->ioctrl_fn(&fddata->rawdev_blocksize, BLK_GET_SEC,
+					ptr->header.unitno)) {
+			fddata->rawdev_blockcount = 0;
+			fddata->rawdev_blocksize = 0;
+			errno = ENXIO;
+			return (ENXIO);
+		}
+
+		fddata->rawdev_blockbuf = malloc(fddata->rawdev_blocksize);
+		if (!fddata->rawdev_blockbuf) {
+			fddata->rawdev_blockcount = 0;
+			fddata->rawdev_blocksize = 0;
+			errno = ENOMEM;
+			return (ENOMEM);
+		}
+
+	}
+
+	fddata->absfname = malloc(strlen(filename));
+	if (!fddata->absfname) {
+		if (fddata->rawdev_blockbuf) {
+			free(fddata->rawdev_blockbuf);
+			fddata->rawdev_blockbuf = NULL;
+		}
+		errno = ENOMEM;
+		return (ENOMEM);
+	}
+
+	strcpy(fddata->absfname, filename);
+
+	fddata->flags = flg;
+	fddata->flags |= FD_DATA_IS_INUSE;
 
 	return (fd);
 }

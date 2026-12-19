@@ -93,7 +93,7 @@
 
 /* Function Prototypes. */
 int close(int fd);
-off_t lseek(int fd, off_t offset, int _whence);
+off_t lseek(int fd, off_t offset, int whence);
 ssize_t read(int fd, void *buf, size_t n);
 unsigned int sleep(unsigned int seconds);
 unsigned int msleep(unsigned int mseconds);

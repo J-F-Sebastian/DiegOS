@@ -18,36 +18,105 @@
  */
 
 #include <unistd.h>
+#include <stdlib.h>
+#include <string.h>
 #include <errno.h>
-#include "fdescr_private.h"
+#include "block_rw_private.h"
+#include "char_rw_private.h"
 
 ssize_t write(int fd, const void *buf, size_t n)
 {
-	unsigned retries = 10;
+	struct fd_data *fddata = fdget(fd);
+	const char *wbuf = (const char *)buf;
 	int retcode;
+	uint32_t check;
+	ssize_t retn = 0;
 
-	if ((fd < 0) || (fd >= (int)NELEMENTS(fdarray))) {
+	if (!fddata) {
 		errno = EBADF;
 		return (-1);
 	}
 
-	if (!buf || !(fdarray[fd].flags & FD_DATA_IS_INUSE)) {
+	if (!buf || !(fddata->flags & FD_DATA_IS_INUSE)) {
 		errno = EINVAL;
 		return (-1);
 	}
 
-	if (fdarray[fd].flags & FD_DATA_IS_RAW) {
-		do {
-			retcode = device_io_tx(fdarray[fd].rawdev, (char *)buf, &n);
-		} while (retries-- && (retcode == EAGAIN));
-		if (retcode < EOK) {
-			errno = EIO;
-			return (-1);
+	if (fddata->flags & FD_DATA_IS_RAW) {
+
+		switch (fddata->rawdev->header.type) {
+
+		case DEV_TYPE_CHAR:
+			retcode = char_write(fddata, (char *)buf, &n);
+			errno = retcode;
+			return ((n) ? (ssize_t) n : (-1));
+
+		case DEV_TYPE_BLOCK:
+			/*
+			 * check is the maximum amount of bytes that can be written
+			 * from the device starting from the current position.
+			 */
+			check = (fddata->rawdev_blockcount - fddata->rawdev_blockpos);
+			check *= fddata->rawdev_blocksize;
+			check -= fddata->rawdev_blockoffset;
+
+			if (check < n) {
+				errno = EOVERFLOW;
+				return (-1);
+			}
+
+			if (fddata->rawdev_blockoffset) {
+				retcode = block_read(fddata, fddata->rawdev_blockbuf, 1);
+				if (retcode) {
+					errno = retcode;
+					return (-1);
+				}
+				retn = fddata->rawdev_blocksize - fddata->rawdev_blockoffset;
+				memcpy(fddata->rawdev_blockbuf + fddata->rawdev_blockoffset, wbuf,
+				       retn);
+				retcode = block_write(fddata, fddata->rawdev_blockbuf, 1);
+				if (retcode) {
+					errno = retcode;
+					return (-1);
+				}
+				n -= retn;
+				wbuf += retn;
+				++fddata->rawdev_blockpos;
+				fddata->rawdev_blockoffset = 0;
+			}
+
+			retcode = block_write(fddata, wbuf, n / fddata->rawdev_blocksize);
+
+			if (retcode) {
+				errno = retcode;
+				return (retn);
+			}
+
+			wbuf += (n / fddata->rawdev_blocksize) * fddata->rawdev_blocksize;
+			fddata->rawdev_blockpos += n / fddata->rawdev_blocksize;
+			retn += (n / fddata->rawdev_blocksize) * fddata->rawdev_blocksize;
+
+			n = n % fddata->rawdev_blocksize;
+			if (n) {
+				retcode = block_read(fddata, fddata->rawdev_blockbuf, 1);
+				if (retcode) {
+					errno = retcode;
+					return (-1);
+				}
+				memcpy(fddata->rawdev_blockbuf, wbuf, n);
+				retcode = block_write(fddata, fddata->rawdev_blockbuf, 1);
+				if (retcode) {
+					errno = retcode;
+					return (-1);
+				}
+				fddata->rawdev_blockoffset = n;
+				retn += n;
+			}
+			return ((ssize_t) retn);
+
 		}
-	} else {
-		errno = EINVAL;
-		return (-1);
 	}
 
-	return ((ssize_t) n);
+	errno = ENOSYS;
+	return (-1);
 }
