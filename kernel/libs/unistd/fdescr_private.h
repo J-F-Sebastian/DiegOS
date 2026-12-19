@@ -32,9 +32,9 @@ enum {
 	FD_DATA_IS_FILE = (1 << 1),
 	/* File is a socket */
 	FD_DATA_IS_SOCK = (1 << 2),
-	FD_DATA_IS_INUSE = (1 << 3),
-	FD_DATA_IS_R = (1 << 4),
-	FD_DATA_IS_W = (1 << 5)
+	FD_DATA_IS_R = (1 << 8),
+	FD_DATA_IS_W = (1 << 9),
+	FD_DATA_IS_INUSE = (1 << 10)
 };
 
 typedef struct fd_data {
@@ -51,6 +51,26 @@ typedef struct fd_data {
 	 * this pointer must not be null
 	 */
 	device_t *rawdev;
+	/*
+	 * Block size in bytes
+	 */
+	uint32_t rawdev_blocksize;
+	/*
+	 * Total number of blocks
+	 */
+	uint32_t rawdev_blockcount;
+	/*
+	 * Current block position
+	 */
+	uint32_t rawdev_blockpos;
+	/*
+	 * Offset within the current block
+	 */
+	int32_t rawdev_blockoffset;
+	/*
+	 * Block buffer, useful for partial reads or writes
+	 */
+	char *rawdev_blockbuf;
 } fd_data_t;
 
 /*
@@ -64,7 +84,7 @@ extern fd_data_t fdarray[FD_MAX];
  */
 inline fd_data_t *fdget(int fd)
 {
-	return (((fd >= 0) && (fd < (int)NELEMENTS(fdarray))) ? (fdarray + fd) : (NULL));
+	return ((unsigned)fd < NELEMENTS(fdarray)) ? (fdarray + fd) : (NULL);
 }
 
 #endif
