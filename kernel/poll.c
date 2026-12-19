@@ -95,6 +95,7 @@ int poll(struct pollfd ufds[], unsigned nfds, int timeout)
 	short events;
 	uint64_t to;
 	int retvalue = 0;
+	device_t *dev = NULL;
 
 	if (!ufds || !nfds || (nfds > OPEN_MAX)) {
 		return EINVAL;
@@ -118,12 +119,8 @@ int poll(struct pollfd ufds[], unsigned nfds, int timeout)
 	for (i = 0; i < nfds; i++) {
 		cursor = fdget(ufds[i].fd);
 		if (cursor) {
-			if (EOK != device_poll(cursor->rawdev, newtable, &events)) {
-				kerrprintf("Device %s failed polling 1\n",
-					   cursor->rawdev->header.name);
-				cleanup(newtable);
-				return ENOSYS;
-			}
+			dev = cursor->rawdev;
+			events = dev->cmn->poll_fn(dev->header.unitno, newtable);
 			ufds[i].events = events;
 			ufds[i].events &= ufds[i].revents;
 			if (ufds[i].events) {
@@ -150,12 +147,8 @@ int poll(struct pollfd ufds[], unsigned nfds, int timeout)
 	for (i = 0; i < nfds; i++) {
 		cursor = fdget(ufds[i].fd);
 		if (cursor) {
-			if (EOK != device_poll(cursor->rawdev, NULL, &events)) {
-				kerrprintf("Device %s failed polling 2\n",
-					   cursor->rawdev->header.name);
-				cleanup(newtable);
-				return ENOSYS;
-			}
+			dev = cursor->rawdev;
+			events = dev->cmn->poll_fn(dev->header.unitno, NULL);
 			ufds[i].events = events;
 			ufds[i].events &= ufds[i].revents;
 			if (ufds[i].events) {
