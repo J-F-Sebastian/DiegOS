@@ -20,6 +20,7 @@
 #include <types_common.h>
 #include <diegos/hal_interrupts.h>
 #include <diegos/devices.h>
+#include <diegos/ioctls/clk_ioctl.h>
 #include <processor/ports.h>
 #include <platform/i8259.h>
 #include <errno.h>

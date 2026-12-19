@@ -20,6 +20,7 @@
 #include <diegos/devices.h>
 #include <diegos/hal_interrupts.h>
 #include <diegos/kernel_ticks.h>
+#include <diegos/drivers_ioctl.h>
 #include <libs/kernel_time.h>
 #include <errno.h>
 #include <string.h>

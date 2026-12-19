@@ -27,6 +27,7 @@
 #include <diegos/delays.h>
 #include <diegos/devices.h>
 #include <diegos/drivers.h>
+#include <diegos/drivers_ioctl.h>
 #include <diegos/net_interfaces.h>
 
 #include <platform/i8259.h>

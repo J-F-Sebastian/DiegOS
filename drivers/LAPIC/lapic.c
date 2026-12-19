@@ -21,6 +21,7 @@
 #include <diegos/hal_interrupts.h>
 #include <diegos/devices.h>
 #include <diegos/delays.h>
+#include <diegos/ioctls/clk_ioctl.h>
 #include <errno.h>
 #include <processor/ia32.h>
 #include <processor/apic.h>

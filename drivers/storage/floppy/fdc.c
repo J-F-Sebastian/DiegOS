@@ -22,6 +22,7 @@
 #include <errno.h>
 #include <diegos/timers.h>
 #include <diegos/drivers.h>
+#include <diegos/ioctls/blk_ioctl.h>
 #include <diegos/hal_interrupts.h>
 #include <platform/i8259.h>
 #include <platform/i8237.h>

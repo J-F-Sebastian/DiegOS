@@ -24,6 +24,7 @@
 #include <diegos/kernel.h>
 #include <diegos/poll.h>
 #include <diegos/hal_interrupts.h>
+#include <diegos/ioctls/uart_ioctl.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
