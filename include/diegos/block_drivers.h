@@ -30,19 +30,15 @@ typedef struct block_request {
 	/*
 	 * Blocks numbering starts at 0
 	 */
-	uint64_t start_block;
+	uint32_t start_block;
+	/*
+	 * Amount of blocks to be transferred
+	 */
+	uint32_t block_count;
 	/*
 	 * Data buffer
 	 */
 	void *buffer;
-	/*
-	 * Size of the buffer in bytes
-	 */
-	uint32_t buffer_size;
-	/*
-	 * Amount of bytes to be transferred.
-	 */
-	uint32_t bytes;
 	/*
 	 * Disk number for a specific device
 	 */
@@ -71,7 +67,7 @@ typedef struct block_driver {
 	/*
 	 * total number of blocks controlled by this driver
 	 */
-	uint64_t block_count;
+	uint32_t block_count;
 	/*
 	 * Write function, the data buffer pointed by buf will be output to the device
 	 */

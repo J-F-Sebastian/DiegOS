@@ -28,6 +28,7 @@
 #include <platform/int86.h>
 #include <processor/ports.h>
 
+#include "fdc.h"
 #include "fdc_private.h"
 
 #define FLOPPY_DMA 2
@@ -168,14 +169,12 @@ static struct disk_context {
 
 	/* amount of sectors to be transferred in the next operation */
 	unsigned transfer_sectors;
-	/* total amount of sectors to be transferred (rounded UP from bytes) */
+	/* total amount of sectors to be transferred */
 	unsigned request_sectors;
 	/* user buffer for reading or writing */
 	char *buffer;
 	/* offset in the buffer, used to read/write data in blocks */
 	unsigned buffer_ofs;
-	/* total amount of bytes to be transferred */
-	unsigned bytes;
 
 	/* command to send to FDC */
 	uint8_t command;
@@ -188,8 +187,8 @@ static struct disk_context {
 	uint8_t current_track;
 
 } disk_ctx[NR_DRIVES] = {
-	{0, 0, 0, 0, 0, NULL, 0, 0, 0, NO_TRACK, NO_TRACK},
-	{0, 0, 0, 0, 0, NULL, 0, 0, 0, NO_TRACK, NO_TRACK}
+	{0, 0, 0, 0, 0, NULL, 0, 0, NO_TRACK, NO_TRACK},
+	{0, 0, 0, 0, 0, NULL, 0, 0, NO_TRACK, NO_TRACK}
 };
 
 /* Controller wait queue */
@@ -245,7 +244,7 @@ static inline int check_disk_change(uint16_t disk)
 		return (in_byte(FDC_DIR) & 0x80) ? 1 : 0;
 	}
 
-	return 1;
+	return (1);
 }
 
 /*
@@ -332,7 +331,6 @@ static void floppy_select(unsigned int nr)
 	get_disk_ctx()->request_sectors = 0;
 	get_disk_ctx()->buffer = NULL;
 	get_disk_ctx()->buffer_ofs = 0;
-	get_disk_ctx()->bytes = 0;
 	get_disk_ctx()->command = 0;
 	get_disk_ctx()->seek_track = NO_TRACK;
 	get_disk_ctx()->current_track = NO_TRACK;
@@ -342,7 +340,6 @@ static void setup_DMA(void)
 {
 	uintptr_t addr = (uintptr_t) floppy_track_buffer;
 	unsigned int transfer_bytes;
-	unsigned int copy_bytes;
 	struct disk_context *p = get_disk_ctx();
 
 	p->transfer_sectors = get_floppy_type()->secpt * 2 - p->sector + 1;
@@ -351,10 +348,9 @@ static void setup_DMA(void)
 	}
 
 	transfer_bytes = p->transfer_sectors * BLOCK_SIZE;
-	copy_bytes = (transfer_bytes < p->bytes) ? transfer_bytes : p->bytes;
 
 	if (p->command == FD_WRITE) {
-		memcpy(floppy_track_buffer, p->buffer + p->buffer_ofs, copy_bytes);
+		memcpy(floppy_track_buffer, p->buffer + p->buffer_ofs, transfer_bytes);
 	}
 
 	lock();
@@ -411,11 +407,11 @@ static int send_command(unsigned count)
 			out_byte(FDC_DATA, PARAM(pos++));
 		} else {
 			kdrvprintf("Unable to send byte %d to FDC\n", pos);
-			return EIO;
+			return (EIO);
 		}
 	}
 
-	return EOK;
+	return (EOK);
 }
 
 static int receive_result(void)
@@ -425,7 +421,7 @@ static int receive_result(void)
 	while (--counter && (pos < MAX_BUF_SIZE)) {
 		status = in_byte(FDC_STATUS) & (STATUS_DIR | STATUS_READY | STATUS_BUSY);
 		if (status == STATUS_READY) {
-			return pos;
+			return (pos);
 		}
 		if (status == (STATUS_DIR | STATUS_READY | STATUS_BUSY)) {
 			STATUS(pos++) = in_byte(FDC_DATA);
@@ -437,7 +433,7 @@ static int receive_result(void)
 	} else {
 		kdrvprintf("Receive buffer overrun\n");
 	}
-	return -1;
+	return (-1);
 }
 
 static void tell_sector(int nr)
@@ -555,14 +551,12 @@ static void update_rw_floppy(void)
 {
 	struct disk_context *p = get_disk_ctx();
 	unsigned transfer_bytes = p->transfer_sectors * BLOCK_SIZE;
-	unsigned copy_bytes = (transfer_bytes < p->bytes) ? transfer_bytes : p->bytes;
 
 	if (p->command == FD_READ)
-		memcpy(p->buffer + p->buffer_ofs, floppy_track_buffer, copy_bytes);
+		memcpy(p->buffer + p->buffer_ofs, floppy_track_buffer, transfer_bytes);
 
-	p->buffer_ofs += copy_bytes;
+	p->buffer_ofs += transfer_bytes;
 	p->request_sectors -= p->transfer_sectors;
-	p->bytes -= copy_bytes;
 
 	/*
 	 * More data to read or write, update CHS and seek accordingly.
@@ -612,7 +606,7 @@ static int setup_rw_floppy(void)
 	PARAM(7) = get_floppy_type()->gap;
 	/* custom sector size, set to 0xFF  */
 	PARAM(8) = 0xFF;	/* sector size (0xff when n!=0 ?) */
-	return send_command(9);
+	return (send_command(9));
 }
 
 static void prepare_rw_floppy(block_request_t *req)
@@ -621,11 +615,10 @@ static void prepare_rw_floppy(block_request_t *req)
 	get_disk_ctx()->cylinder = block_to_cylinder(req->start_block);
 	get_disk_ctx()->sector = block_to_sector(req->start_block);
 	get_disk_ctx()->transfer_sectors = 0;
-	get_disk_ctx()->request_sectors = (req->bytes + BLOCK_SIZE - 1) / BLOCK_SIZE;
+	get_disk_ctx()->request_sectors = req->block_count;
 	get_disk_ctx()->command = (req->cmd == 1) ? FD_WRITE : FD_READ;
 	get_disk_ctx()->seek_track = get_disk_ctx()->cylinder;
 	get_disk_ctx()->buffer = req->buffer;
-	get_disk_ctx()->bytes = req->bytes;
 	get_disk_ctx()->buffer_ofs = 0;
 }
 
@@ -637,18 +630,18 @@ static void prepare_rw_floppy(block_request_t *req)
 static int do_transfer(void)
 {
 	if (controller_ctx.fsm != READY)
-		return EINVAL;
+		return (EINVAL);
 
-	while (get_disk_ctx()->bytes) {
+	while (get_disk_ctx()->request_sectors) {
 
 		if ((EOK != seek_floppy()) || (EOK != wait_for_state(IOREADY, __FUNCTION__))) {
 			// MISSING error handling
-			return EIO;
+			return (EIO);
 		}
 
 		if ((EOK != setup_rw_floppy()) || (EOK != wait_for_state(IOREADY, __FUNCTION__))) {
 			// MISSING error handling
-			return EIO;
+			return (EIO);
 		}
 
 		//kdrvprintf("%s 3 %d\n", __FUNCTION__, get_dma_residue(FLOPPY_DMA));
@@ -656,7 +649,7 @@ static int do_transfer(void)
 		controller_ctx.fsm = READY;
 	}
 
-	return EOK;
+	return (EOK);
 }
 
 /*
@@ -764,7 +757,7 @@ static int configure_controller(void)
 	controller_ctx.buffer_out[0] = FD_SPECIFY;
 	controller_ctx.buffer_out[1] = get_floppy_type()->spec1;	/* hut etc */
 	controller_ctx.buffer_out[2] = 2 << 1;	/* Head load time =4ms, DMA */
-	return send_command(3);
+	return (send_command(3));
 }
 
 static int recalibrate_floppy(void)
@@ -772,7 +765,7 @@ static int recalibrate_floppy(void)
 	handler = recal_interrupt;
 	controller_ctx.buffer_out[0] = FD_RECALIBRATE;
 	controller_ctx.buffer_out[1] = controller_ctx.drive;
-	return send_command(2);
+	return (send_command(2));
 }
 
 static int seek_floppy(void)
@@ -781,14 +774,14 @@ static int seek_floppy(void)
 
 	if (get_disk_ctx()->seek_track == get_disk_ctx()->current_track) {
 		controller_ctx.fsm = IOREADY;
-		return EOK;
+		return (EOK);
 	};
 
 	handler = seek_interrupt;
 	controller_ctx.buffer_out[0] = FD_SEEK;
 	controller_ctx.buffer_out[1] = controller_ctx.drive;
 	controller_ctx.buffer_out[2] = get_disk_ctx()->seek_track;
-	return send_command(3);
+	return (send_command(3));
 }
 
 static int run_fsm_to_ready(uint8_t drive)
@@ -813,7 +806,7 @@ static int run_fsm_to_ready(uint8_t drive)
 			break;
 		case RESET:
 			if (EOK != configure_controller())
-				return EIO;
+				return (EIO);
 
 			retval = EOK;
 			break;
@@ -821,7 +814,7 @@ static int run_fsm_to_ready(uint8_t drive)
 			floppy_motor_on();
 			thread_io_wait_timed(&fdc_wait, get_floppy_type()->start_ms);
 			if (EOK != recalibrate_floppy())
-				return EIO;
+				return (EIO);
 			retval = wait_for_state(RECALIBRATE, __FUNCTION__);
 			break;
 		case RECALIBRATE:
@@ -858,9 +851,10 @@ static int do_fd_request(block_request_t *req)
 
 	if (!req || req->disk >= NR_DRIVES)
 		return (EINVAL);
-	if (!req->bytes)
+	if (!req->block_count)
 		return (EOK);
-	if (!req->buffer || (req->bytes % BLOCK_SIZE))
+	if (!req->buffer || (req->block_count > fdc_drv.block_count)
+	    || (req->start_block + req->block_count > fdc_drv.block_count))
 		return (EINVAL);
 
 	timer_set(controller_ctx.motor_timer, FALSE);
@@ -869,7 +863,7 @@ static int do_fd_request(block_request_t *req)
 
 	if (EOK != run_fsm_to_ready(req->disk)) {
 		req->errors = 1;
-		return EIO;
+		return (EIO);
 	}
 
 	prepare_rw_floppy(req);
@@ -1001,7 +995,7 @@ static int fdc_start(unsigned unitno)
 
 	if (EOK != wait_for_state(RESET, __FUNCTION__)) {
 		kdrvprintf("%s failed to reset controller\n", __FUNCTION__);
-		return EIO;
+		return (EIO);
 	}
 
 	/* get FDC version code */
@@ -1070,7 +1064,7 @@ static int fdc_ioctrl(void *data, unsigned opcode, unsigned unitno)
 		return (EOK);
 
 	case BLK_GET_LBA:
-		*(uint64_t *) (data) = current_type[unitno]->cyls * 2 * current_type[unitno]->secpt;
+		*decode = current_type[unitno]->cyls * 2 * current_type[unitno]->secpt;
 		return (EOK);
 
 	case BLK_GET_SEC:
@@ -1136,7 +1130,7 @@ static int fdc_write(block_request_t *req, unsigned unitno)
 	flags |= DRV_WRITING;
 	retval = do_fd_request(req);
 	flags &= ~DRV_WRITING;
-	return retval;
+	return (retval);
 }
 
 static int fdc_read(block_request_t *req, unsigned unitno)
@@ -1158,7 +1152,7 @@ static int fdc_read(block_request_t *req, unsigned unitno)
 	flags |= DRV_READING;
 	retval = do_fd_request(req);
 	flags &= ~DRV_READING;
-	return retval;
+	return (retval);
 }
 
 static int fdc_write_multi(block_request_t **reqs, unsigned reqnum, unsigned unitno)
