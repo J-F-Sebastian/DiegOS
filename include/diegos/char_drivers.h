@@ -33,7 +33,7 @@ typedef struct scatter_gather_request {
 	 * Amount of bytes to be transferred.
 	 * This has no implications with the buffer size.
 	 */
-	uint32_t bytes;
+	unsigned bytes;
 	/*
 	 * Return code for the single request, to be filled by the driver.
 	 * EOK in case of success
