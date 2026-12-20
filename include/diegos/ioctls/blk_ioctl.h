@@ -22,6 +22,11 @@
 
 #include <diegos/ioctl.h>
 
+/*
+ * Block device I/O control commands need 1 unsigned in the input buffer
+ * to select the disk drive.
+ * A value of 0 selects the first drive, 1 the second, and so on.
+ */
 enum blk_ioctrl {
 	/* Retrieve the block device's geometry as Cylinders, Heads, Sectors; 3 unsigned */
 	BLK_GET_GEOM = IOCTL_IOR('b', 1, 3),
