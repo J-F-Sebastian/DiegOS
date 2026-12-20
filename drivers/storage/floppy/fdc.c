@@ -168,6 +168,8 @@ static struct disk_context {
 
 	/* R/W operations */
 
+	/* command to send to FDC */
+	uint8_t command;
 	/* amount of sectors to be transferred in the next operation */
 	unsigned transfer_sectors;
 	/* total amount of sectors to be transferred */
@@ -177,9 +179,6 @@ static struct disk_context {
 	/* offset in the buffer, used to read/write data in blocks */
 	unsigned buffer_ofs;
 
-	/* command to send to FDC */
-	uint8_t command;
-
 	/* seek operation */
 
 	/* track we want to seek to */
@@ -188,8 +187,8 @@ static struct disk_context {
 	uint8_t current_track;
 
 } disk_ctx[NR_DRIVES] = {
-	{0, 0, 0, 0, 0, NULL, 0, 0, NO_TRACK, NO_TRACK},
-	{0, 0, 0, 0, 0, NULL, 0, 0, NO_TRACK, NO_TRACK}
+	{0, 0, 0, 0, 0, 0, NULL, 0, NO_TRACK, NO_TRACK},
+	{0, 0, 0, 0, 0, 0, NULL, 0, NO_TRACK, NO_TRACK}
 };
 
 /* Controller wait queue */
@@ -617,7 +616,7 @@ static void prepare_rw_floppy(block_request_t *req)
 	get_disk_ctx()->sector = block_to_sector(req->start_block);
 	get_disk_ctx()->transfer_sectors = 0;
 	get_disk_ctx()->request_sectors = req->block_count;
-	get_disk_ctx()->command = (req->cmd == 1) ? FD_WRITE : FD_READ;
+	get_disk_ctx()->command = (req->cmd == WRITE) ? FD_WRITE : FD_READ;
 	get_disk_ctx()->seek_track = get_disk_ctx()->cylinder;
 	get_disk_ctx()->buffer = req->buffer;
 	get_disk_ctx()->buffer_ofs = 0;
@@ -937,8 +936,12 @@ static int fdc_init(unsigned unitno)
 	if (unitno)
 		return (ENXIO);
 
-	if (flags & DRV_STATUS_RUN) {
+	if (flags & DRV_STATUS_INIT) {
 		return (EOK);
+	}
+
+	if (flags & DRV_ST_MASK) {
+		return (EPERM);
 	}
 
 	floppy_track_buffer = (char *)ISA_DMA_real_buffer(1);
@@ -1020,7 +1023,7 @@ static int fdc_stop(unsigned unitno)
 {
 	int retval;
 
-	if (unitno > 1)
+	if (unitno)
 		return (ENXIO);
 
 	retval = thread_io_resume(&fdc_wait);
@@ -1042,15 +1045,21 @@ static int fdc_stop(unsigned unitno)
 static int fdc_ioctrl(void *data, unsigned opcode, unsigned unitno)
 {
 	unsigned *decode = (unsigned *)data;
+	unsigned diskno;
 
-	if (unitno > 1)
+	if (unitno)
 		return (ENXIO);
 
 	if (!data) {
 		return (EINVAL);
 	}
 
-	if (!current_type[unitno]) {
+	diskno = *decode;
+	if (diskno < NR_DRIVES) {
+		if (!current_type[diskno]) {
+			return (ENXIO);
+		}
+	} else {
 		return (EINVAL);
 	}
 
@@ -1059,13 +1068,13 @@ static int fdc_ioctrl(void *data, unsigned opcode, unsigned unitno)
 		/*
 		 * CHS returned as unsinged integers
 		 */
-		*decode++ = current_type[unitno]->cyls;
+		*decode++ = current_type[diskno]->cyls;
 		*decode++ = 2;
-		*decode++ = current_type[unitno]->secpt;
+		*decode++ = current_type[diskno]->secpt;
 		return (EOK);
 
 	case BLK_GET_LBA:
-		*decode = current_type[unitno]->cyls * 2 * current_type[unitno]->secpt;
+		*decode = current_type[diskno]->cyls * 2 * current_type[diskno]->secpt;
 		return (EOK);
 
 	case BLK_GET_SEC:
@@ -1078,7 +1087,7 @@ static int fdc_ioctrl(void *data, unsigned opcode, unsigned unitno)
 
 static unsigned fdc_status(unsigned unitno)
 {
-	if (unitno > 1)
+	if (unitno)
 		return (0);
 
 	return (flags);
@@ -1088,7 +1097,7 @@ static int fdc_done(unsigned unitno)
 {
 	int retval = EOK;
 
-	if (unitno > 1)
+	if (unitno)
 		return (ENXIO);
 
 	timer_set(controller_ctx.motor_timer, FALSE);
@@ -1116,7 +1125,7 @@ static int fdc_write(block_request_t *req, unsigned unitno)
 {
 	int retval;
 
-	if (unitno > 1)
+	if (unitno)
 		return (ENXIO);
 
 	if (!req || req->cmd != WRITE)
@@ -1138,7 +1147,7 @@ static int fdc_read(block_request_t *req, unsigned unitno)
 {
 	int retval;
 
-	if (unitno > 1)
+	if (unitno)
 		return (ENXIO);
 
 	if (!req || req->cmd != READ)
@@ -1161,7 +1170,7 @@ static int fdc_write_multi(block_request_t **reqs, unsigned reqnum, unsigned uni
 	unsigned i;
 	int retcode = EOK;
 
-	if (unitno > 1)
+	if (unitno)
 		return (ENXIO);
 
 	if (reqnum && !reqs)
@@ -1201,7 +1210,7 @@ static int fdc_read_multi(block_request_t **reqs, unsigned reqnum, unsigned unit
 	unsigned i;
 	int retcode = EOK;
 
-	if (unitno > 1)
+	if (unitno)
 		return (ENXIO);
 
 	if (reqnum && !reqs)
