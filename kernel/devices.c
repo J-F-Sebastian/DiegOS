@@ -28,8 +28,6 @@
 #include "kprintf.h"
 #include "devices_private.h"
 
-#define BLKRQMAXSIZE 16
-
 typedef struct device_int {
 	list_node header;
 	device_t dv;
@@ -383,46 +381,4 @@ unsigned device_get_count(unsigned type)
 	}
 
 	return ((type < DEV_TYPE_MAX) ? devices_count[type] : list_count(&device_list));
-}
-
-int device_io_tx(device_t *dev, const char *buf, size_t *bytes)
-{
-	int retcode;
-
-	if (!dev || !dev->drv || !buf || !bytes) {
-		return (EINVAL);
-	}
-
-	if (dev->header.type != DEV_TYPE_CHAR) {
-		return (EPERM);
-	}
-
-	if (dev->header.write_fn) {
-		retcode = dev->header.write_fn(buf, bytes, dev->cdrv, dev->header.unitno);
-	} else {
-		retcode = dev->cdrv->write_fn(buf, bytes, dev->header.unitno);
-	}
-
-	return (retcode);
-}
-
-int device_io_rx(device_t *dev, char *buf, size_t *bytes)
-{
-	int retcode;
-
-	if (!dev || !dev->drv || !buf || !bytes) {
-		return (EINVAL);
-	}
-
-	if (dev->header.type != DEV_TYPE_CHAR) {
-		return (EPERM);
-	}
-
-	if (dev->header.read_fn) {
-		retcode = dev->header.read_fn(buf, bytes, dev->cdrv, dev->header.unitno);
-	} else {
-		retcode = dev->cdrv->read_fn(buf, bytes, dev->header.unitno);
-	}
-
-	return (retcode);
 }
