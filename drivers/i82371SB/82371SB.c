@@ -496,7 +496,7 @@ static int default_multi_fn(block_request_t **reqs, unsigned reqnum, unsigned un
 
 char_driver_t i82371sb_mfn_drv = {
 	.cmn = {
-		.name = "PIIX3-MFN",
+		.name = "PIIXSB-MFN",
 		.init_fn = i82371sb_mfn_init,
 		.start_fn = i82371sb_mfn_start,
 		.stop_fn = i82371sb_mfn_stop,
@@ -513,7 +513,7 @@ char_driver_t i82371sb_mfn_drv = {
 
 block_driver_t i82371sb_ide_drv = {
 	.cmn = {
-		.name = "PIIX3-IDE",
+		.name = "PIIXSB-IDE",
 		.init_fn = i82371sb_ide_init,
 		.start_fn = i82371sb_ide_start,
 		.stop_fn = i82371sb_ide_stop,
@@ -530,7 +530,7 @@ block_driver_t i82371sb_ide_drv = {
 
 char_driver_t i82371sb_usb_drv = {
 	.cmn = {
-		.name = "PIIX3-USB",
+		.name = "PIIXSB-USB",
 		.init_fn = i82371sb_usb_init,
 		.start_fn = i82371sb_usb_start,
 		.stop_fn = i82371sb_usb_stop,
