@@ -313,6 +313,10 @@ static int uart_init(unsigned unitno)
 		return (ENXIO);
 	}
 
+	if (flags & DRV_STATUS_INIT) {
+		return (EOK);
+	}
+
 	if (flags & DRV_ST_MASK) {
 		return (EPERM);
 	}
