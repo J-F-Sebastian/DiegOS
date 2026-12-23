@@ -23,7 +23,7 @@
 /*
  * All values in Hz
  */
-#define TIMER_MAX_VAL   (-1UL)
+#define TIMER_MAX_VAL   (~0UL)
 #define TIMER_MIN_VAL   (1)
 #define LAPIC_IVT	(95)
 
