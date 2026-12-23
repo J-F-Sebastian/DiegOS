@@ -61,14 +61,6 @@ typedef struct block_driver {
 	 */
 	driver_header_t cmn;
 	/*
-	 * block size in bytes
-	 */
-	unsigned block_size;
-	/*
-	 * total number of blocks controlled by this driver
-	 */
-	unsigned block_count;
-	/*
 	 * Write function, the data buffer pointed by buf will be output to the device
 	 */
 	int (*write_fn)(block_request_t * req, unsigned unitno);
