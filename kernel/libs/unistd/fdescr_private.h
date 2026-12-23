@@ -39,10 +39,6 @@ enum {
 
 typedef struct fd_data {
 	/*
-	 * File descriptor flags, see enum
-	 */
-	unsigned flags;
-	/*
 	 * Names are malloc'd on purpose, limits in unistd.h
 	 */
 	char *absfname;
@@ -51,6 +47,18 @@ typedef struct fd_data {
 	 * this pointer must not be null
 	 */
 	device_t *rawdev;
+	/*
+	 * File descriptor flags, see enum
+	 */
+	unsigned short flags;
+	/*
+	 * Disk number for raw block devices
+	 */
+	unsigned short diskno;
+	/*
+	 * Initial offset in sectors
+	 */
+	uint32_t rawdev_offset;
 	/*
 	 * Block size in bytes
 	 */

@@ -69,6 +69,7 @@ static struct time_util sys_ticks;
 static void clock_int_handler(void)
 {
 	unsigned i;
+	driver_header_t *cmn = device_driver_header(clock);
 
 	kernel_time_update_elapsed_counter(period, &sys_ticks);
 
@@ -77,7 +78,7 @@ static void clock_int_handler(void)
 			callbacks[i] (kernel_time_get_elapsed_msecs(&sys_ticks));
 	}
 	if (mode == 1) {
-		if (EOK != clock->cmn->ioctrl_fn(&period, CLK_SET_PERIOD, 0))
+		if (EOK != cmn->ioctrl_fn(&period, CLK_SET_PERIOD, 0))
 			kprintf("FAILED\n");
 	}
 }
@@ -89,17 +90,19 @@ BOOL clock_init(void)
 {
 	uint32_t params[3] = { 0, 0, 0 };
 	uint32_t comp;
+	driver_header_t *cmn;
 
 	clock = device_lookup(DEV_CLK, 0);
 
 	if (!clock)
 		return (FALSE);
 
-	if (EOK != clock->cmn->ioctrl_fn(clock_int_handler, CLK_SET_CB, 0)) {
+	cmn = device_driver_header(clock);
+	if (EOK != cmn->ioctrl_fn(clock_int_handler, CLK_SET_CB, 0)) {
 		return (FALSE);
 	}
 
-	if (EOK != clock->cmn->ioctrl_fn(params, CLK_GET_PARAMS, 0)) {
+	if (EOK != cmn->ioctrl_fn(params, CLK_GET_PARAMS, 0)) {
 		return (FALSE);
 	}
 
@@ -107,7 +110,7 @@ BOOL clock_init(void)
 		return (FALSE);
 	}
 
-	if (EOK != clock->cmn->ioctrl_fn(&mode, CLK_SET_MODE, 0))
+	if (EOK != cmn->ioctrl_fn(&mode, CLK_SET_MODE, 0))
 		return (FALSE);
 
 	comp = 1000 / DEFAULT_CLOCK_RES;
@@ -116,7 +119,7 @@ BOOL clock_init(void)
 
 	period = kernel_time_get_value(comp, &sys_ticks);
 
-	if (EOK != clock->cmn->ioctrl_fn(&period, CLK_SET_PERIOD, 0))
+	if (EOK != cmn->ioctrl_fn(&period, CLK_SET_PERIOD, 0))
 		return (FALSE);
 
 	return (TRUE);
@@ -161,19 +164,20 @@ BOOL clock_del_cb(kernel_clock_cb cb, enum clock_client_id id)
 static BOOL clock_set_mode(unsigned newmode)
 {
 	int retcode = EINVAL;
+	driver_header_t *hdr = device_driver_header(clock);
 
 	if (mode == newmode)
 		return (TRUE);
 
 	if (clock) {
 		lock();
-		retcode = clock->cmn->ioctrl_fn(&newmode, CLK_SET_MODE, 0);
+		retcode = hdr->ioctrl_fn(&newmode, CLK_SET_MODE, 0);
 		if (EOK != retcode) {
 			unlock();
 			return (FALSE);
 		}
 		mode = newmode;
-		retcode = clock->cmn->ioctrl_fn(&period, CLK_SET_PERIOD, 0);
+		retcode = hdr->ioctrl_fn(&period, CLK_SET_PERIOD, 0);
 		unlock();
 	}
 
@@ -206,6 +210,7 @@ BOOL clock_set_period(unsigned ms, enum clock_client_id instance)
 {
 	int retcode = EINVAL;
 	uint32_t temp;
+	driver_header_t *hdr = device_driver_header(clock);
 
 	if (!(instance < CLK_INST_MAX))
 		return FALSE;
@@ -225,7 +230,7 @@ BOOL clock_set_period(unsigned ms, enum clock_client_id instance)
 		 * A reliable method to compensate lost ticks is still required !!!
 		 */
 		lock();
-		retcode = clock->cmn->ioctrl_fn(&temp, CLK_SET_PERIOD, 0);
+		retcode = hdr->ioctrl_fn(&temp, CLK_SET_PERIOD, 0);
 		unlock();
 		if (EOK == retcode) {
 			period = temp;

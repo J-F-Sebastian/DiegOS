@@ -96,6 +96,8 @@ int poll(struct pollfd ufds[], unsigned nfds, int timeout)
 	uint64_t to;
 	int retvalue = 0;
 	device_t *dev = NULL;
+	driver_header_t *hdev;
+	device_header_t *hdrv;
 
 	if (!ufds || !nfds || (nfds > OPEN_MAX)) {
 		return EINVAL;
@@ -120,7 +122,9 @@ int poll(struct pollfd ufds[], unsigned nfds, int timeout)
 		cursor = fdget(ufds[i].fd);
 		if (cursor) {
 			dev = cursor->rawdev;
-			events = dev->cmn->poll_fn(dev->header.unitno, newtable);
+			hdev = device_driver_header(dev);
+			hdrv = device_header(dev);
+			events = hdev->poll_fn(hdrv->unitno, newtable);
 			ufds[i].events = events;
 			ufds[i].events &= ufds[i].revents;
 			if (ufds[i].events) {
@@ -148,7 +152,9 @@ int poll(struct pollfd ufds[], unsigned nfds, int timeout)
 		cursor = fdget(ufds[i].fd);
 		if (cursor) {
 			dev = cursor->rawdev;
-			events = dev->cmn->poll_fn(dev->header.unitno, NULL);
+			hdev = device_driver_header(dev);
+			hdrv = device_header(dev);
+			events = hdev->poll_fn(hdrv->unitno, NULL);
 			ufds[i].events = events;
 			ufds[i].events &= ufds[i].revents;
 			if (ufds[i].events) {

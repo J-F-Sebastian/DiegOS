@@ -35,5 +35,5 @@ void kputb(char *buffer, unsigned bytes)
 		}
 	}
 
-	outdev->cdrv->write_fn(buffer, &bytes, 0);
+	device_char_driver(outdev)->write_fn(buffer, &bytes, 0);
 }

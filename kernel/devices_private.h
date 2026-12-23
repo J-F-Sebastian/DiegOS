@@ -20,8 +20,23 @@
 #ifndef _DEVICES_PRIVATE_H_
 #define _DEVICES_PRIVATE_H_
 
+/*
+ * Initialize the devices library.
+ * Must be called internally by the kernel init routine.
+ *
+ * RETURN VALUES
+ * TRUE if initialization succeeded,
+ * FALSE in any other case.
+ */
 BOOL init_devices_lib(void);
 
+/*
+ * Start all registered devices.
+ * Each supported device start function is invoked once.
+ *
+ * RETURN VALUES
+ * none
+ */
 void start_devices_lib(void);
 
 #endif				// _DEVICES_PRIVATE_H_

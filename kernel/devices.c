@@ -100,16 +100,26 @@ void start_devices_lib()
 	device_int_t *ptr = list_head(&device_list);
 	static int ui = FALSE;
 	unsigned counter = 0;
+	driver_header_t *hdev;
+	device_header_t *hdrv;
 
 	/*
 	 * Now loop and start drivers.
 	 */
 	while (ptr) {
+		hdev = device_driver_header(&ptr->dv);
+		hdrv = device_header(&ptr->dv);
+
 		switch (ptr->dv.header.type) {
 		case DEV_TYPE_CHAR:
-			/* FALLTHRU */
+			if (hdev->start_fn(hdrv->unitno)) {
+				kerrprintf("Failed starting %s\n", ptr->dv.header.name);
+			} else {
+				counter++;
+			}
+			break;
 		case DEV_TYPE_BLOCK:
-			if (ptr->dv.cmn->start_fn(ptr->dv.header.unitno)) {
+			if (hdev->start_fn(hdrv->unitno)) {
 				kerrprintf("Failed starting %s\n", ptr->dv.header.name);
 			} else {
 				counter++;
@@ -124,7 +134,7 @@ void start_devices_lib()
 					   ptr->dv.header.name);
 				kerrprintf("Skipped starting %s\n", ptr->dv.header.name);
 			} else {
-				if (ptr->dv.cmn->start_fn(ptr->dv.header.unitno)) {
+				if (hdev->start_fn(hdrv->unitno)) {
 					kerrprintf("Failed starting %s\n", ptr->dv.header.name);
 				} else {
 					ui = TRUE;
@@ -216,7 +226,11 @@ device_t *device_create(const void *inst, unsigned unitno)
 	memcpy(tmp->dv.header.name, temp, sizeof(tmp->dv.header.name));
 	tmp->dv.header.unitno = unitno;
 	tmp->dv.header.type = type;
-	tmp->dv.drv = (void *)inst;
+	if (type == DEV_TYPE_BLOCK) {
+		device_as_block(&tmp->dv)->drv = (void *)inst;
+	} else {
+		device_as_stream(&tmp->dv)->drv = (void *)inst;
+	}
 
 	if (EOK != insert_device(tmp)) {
 		kerrprintf("Device %s failed list insertion\n", temp);
@@ -233,20 +247,20 @@ device_t *device_create(const void *inst, unsigned unitno)
 
 int device_set_access(device_t *dev, device_write_fn wfn, device_read_fn rfn)
 {
-	if (!dev) {
+	if (!dev || (dev->header.type == DEV_TYPE_BLOCK)) {
 		return (EINVAL);
 	}
 
-	if (wfn && dev->header.write_fn) {
+	if (wfn && dev->sdev.write_fn) {
 		return (EINVAL);
 	}
 
-	if (rfn && dev->header.read_fn) {
+	if (rfn && dev->sdev.read_fn) {
 		return (EINVAL);
 	}
 
-	dev->header.write_fn = wfn;
-	dev->header.read_fn = rfn;
+	dev->sdev.write_fn = wfn;
+	dev->sdev.read_fn = rfn;
 
 	return (EOK);
 }

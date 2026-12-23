@@ -23,11 +23,13 @@ int char_read(struct fd_data *fddata, char *buf, size_t *bytes)
 {
 	int retcode;
 	device_t *ptr = fddata->rawdev;
+	stream_device_t *sdev = device_as_stream(ptr);
+	char_driver_t *cdrv = device_char_driver(ptr);
 
-	if (ptr->header.read_fn) {
-		retcode = ptr->header.read_fn(buf, bytes, ptr->cdrv, ptr->header.unitno);
+	if (sdev->read_fn) {
+		retcode = sdev->read_fn(buf, bytes, cdrv, ptr->header.unitno);
 	} else {
-		retcode = ptr->cdrv->read_fn(buf, bytes, ptr->header.unitno);
+		retcode = cdrv->read_fn(buf, bytes, ptr->header.unitno);
 	}
 
 	return retcode;
@@ -37,11 +39,13 @@ int char_write(struct fd_data *fddata, const char *buf, size_t *bytes)
 {
 	int retcode;
 	device_t *ptr = fddata->rawdev;
+	stream_device_t *sdev = device_as_stream(ptr);
+	char_driver_t *cdrv = device_char_driver(ptr);
 
-	if (ptr->header.write_fn) {
-		retcode = ptr->header.write_fn(buf, bytes, ptr->cdrv, ptr->header.unitno);
+	if (sdev->write_fn) {
+		retcode = sdev->write_fn(buf, bytes, cdrv, ptr->header.unitno);
 	} else {
-		retcode = ptr->cdrv->write_fn(buf, bytes, ptr->header.unitno);
+		retcode = cdrv->write_fn(buf, bytes, ptr->header.unitno);
 	}
 
 	return retcode;

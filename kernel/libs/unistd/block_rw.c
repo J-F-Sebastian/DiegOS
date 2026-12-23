@@ -22,6 +22,8 @@
 
 int block_read(struct fd_data *fddata, char *buf, size_t blks)
 {
+	device_t *ptr = fddata->rawdev;
+	block_driver_t *bdrv = device_block_driver(ptr);
 	block_request_t req;
 
 	req.start_block = fddata->rawdev_blockpos;
@@ -29,13 +31,15 @@ int block_read(struct fd_data *fddata, char *buf, size_t blks)
 	req.buffer = (void *)buf;
 	req.cmd = 0;		/* READ */
 	req.errors = 0;
-	req.disk = 0;
+	req.disk = fddata->diskno;
 
-	return (fddata->rawdev->bdrv->read_fn(&req, fddata->rawdev->header.unitno));
+	return (bdrv->read_fn(&req, device_header(ptr)->unitno));
 }
 
 int block_write(struct fd_data *fddata, const char *buf, size_t blks)
 {
+	device_t *ptr = fddata->rawdev;
+	block_driver_t *bdrv = device_block_driver(ptr);
 	block_request_t req;
 
 	req.start_block = fddata->rawdev_blockpos;
@@ -43,7 +47,7 @@ int block_write(struct fd_data *fddata, const char *buf, size_t blks)
 	req.buffer = (void *)buf;
 	req.cmd = 1;		/* WRITE */
 	req.errors = 0;
-	req.disk = 0;
+	req.disk = fddata->diskno;
 
-	return (fddata->rawdev->bdrv->write_fn(&req, fddata->rawdev->header.unitno));
+	return (bdrv->write_fn(&req, device_header(ptr)->unitno));
 }

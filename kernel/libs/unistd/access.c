@@ -27,7 +27,6 @@
 int access(const char *path, int amode)
 {
 	device_t *dev;
-	int tmode;
 
 	if (!path) {
 		errno = EINVAL;
@@ -62,16 +61,7 @@ int access(const char *path, int amode)
 		return (-1);
 	}
 
-	tmode = 0;
-	if (dev->header.read_fn) {
-		tmode |= R_OK;
-	}
-
-	if (dev->header.write_fn) {
-		tmode |= W_OK;
-	}
-
-	if ((amode & tmode) != amode) {
+	if ((amode & (R_OK | W_OK)) != amode) {
 		errno = EACCES;
 		return (-1);
 	}

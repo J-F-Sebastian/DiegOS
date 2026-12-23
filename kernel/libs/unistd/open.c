@@ -31,6 +31,7 @@ int open(const char *filename, int flags, int perms)
 	unsigned fd, flg;
 	struct fd_data *fddata = fdget(0);
 	device_t *ptr = NULL;
+	driver_header_t *cmn = NULL;
 
 	if (!filename) {
 		errno = EINVAL;
@@ -95,17 +96,26 @@ int open(const char *filename, int flags, int perms)
 
 	if (ptr->header.type == DEV_TYPE_BLOCK) {
 
+		fddata->diskno = device_as_block(ptr)->diskno;
+		fddata->rawdev_blockcount = fddata->diskno;
+		fddata->rawdev_blocksize = fddata->diskno;
+
+		cmn = device_driver_header(fddata->rawdev);
+		if (cmn && cmn->start_fn) {
+			if (EOK != cmn->start_fn(device_header(fddata->rawdev)->unitno)) {
+				return (ENXIO);
+			}
+		}
+
 		if (EOK !=
-		    ptr->cmn->ioctrl_fn(&fddata->rawdev_blockcount, BLK_GET_LBA,
-					ptr->header.unitno)) {
+		    cmn->ioctrl_fn(&fddata->rawdev_blockcount, BLK_GET_LBA, ptr->header.unitno)) {
 			fddata->rawdev_blockcount = 0;
 			errno = ENXIO;
 			return (ENXIO);
 		}
 
 		if (EOK !=
-		    ptr->cmn->ioctrl_fn(&fddata->rawdev_blocksize, BLK_GET_SEC,
-					ptr->header.unitno)) {
+		    cmn->ioctrl_fn(&fddata->rawdev_blocksize, BLK_GET_SEC, ptr->header.unitno)) {
 			fddata->rawdev_blockcount = 0;
 			fddata->rawdev_blocksize = 0;
 			errno = ENXIO;
@@ -122,7 +132,7 @@ int open(const char *filename, int flags, int perms)
 
 	}
 
-	fddata->absfname = malloc(strlen(filename));
+	fddata->absfname = calloc(1, strlen(filename));
 	if (!fddata->absfname) {
 		if (fddata->rawdev_blockbuf) {
 			free(fddata->rawdev_blockbuf);

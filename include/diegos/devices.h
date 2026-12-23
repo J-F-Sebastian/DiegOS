@@ -97,6 +97,22 @@ typedef struct device_header {
 	 * Device type, from enum DEVICE_TYPE
 	 */
 	unsigned type;
+
+} device_header_t;
+
+typedef struct stream_device {
+
+	/*
+	 * Pointer to the driver instance
+	 */
+	union {
+		void *drv;
+		driver_header_t *cmn;
+		char_driver_t *cdrv;
+		text_driver_t *tdrv;
+		graphics_driver_t *gdrv;
+		net_driver_t *ndrv;
+	};
 	/*
 	 * Write function, if set, is invoked in place of raw driver write access
 	 */
@@ -106,21 +122,82 @@ typedef struct device_header {
 	 */
 	device_read_fn read_fn;
 
-} device_header_t;
+} stream_device_t;
 
-typedef struct device {
-	device_header_t header;
+typedef struct block_device {
+
+	/*
+	 * Pointer to the driver instance
+	 */
 	union {
 		void *drv;
 		driver_header_t *cmn;
-		char_driver_t *cdrv;
 		block_driver_t *bdrv;
-		text_driver_t *tdrv;
-		graphics_driver_t *gdrv;
-		net_driver_t *ndrv;
+	};
+	/*
+	 * Disk number
+	 */
+	uint16_t diskno;
+
+} block_device_t;
+
+typedef struct device {
+	/*
+	 * Common header
+	 */
+	device_header_t header;
+	union {
+		driver_header_t *cmn;
+		stream_device_t sdev;
+		block_device_t bdev;
 	};
 
 } device_t;
+
+static inline stream_device_t *device_as_stream(device_t *dev)
+{
+	return &dev->sdev;
+}
+
+static inline block_device_t *device_as_block(device_t *dev)
+{
+	return &dev->bdev;
+}
+
+static inline device_header_t *device_header(device_t *dev)
+{
+	return &dev->header;
+}
+
+static inline driver_header_t *device_driver_header(device_t *dev)
+{
+	return dev->cmn;
+}
+
+static inline char_driver_t *device_char_driver(device_t *dev)
+{
+	return dev->sdev.cdrv;
+}
+
+static inline text_driver_t *device_text_driver(device_t *dev)
+{
+	return dev->sdev.tdrv;
+}
+
+static inline graphics_driver_t *device_graphics_driver(device_t *dev)
+{
+	return dev->sdev.gdrv;
+}
+
+static inline net_driver_t *device_net_driver(device_t *dev)
+{
+	return dev->sdev.ndrv;
+}
+
+static inline block_driver_t *device_block_driver(device_t *dev)
+{
+	return dev->bdev.bdrv;
+}
 
 /*
  * Called by platform init routines, device_create() return a pointer to

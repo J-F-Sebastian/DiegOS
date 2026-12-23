@@ -26,6 +26,7 @@
 int close(int fd)
 {
 	struct fd_data *fddata = fdget(fd);
+	driver_header_t *drvheader;
 
 	if (!fddata) {
 		errno = EBADF;
@@ -33,25 +34,28 @@ int close(int fd)
 	}
 
 	if (!(fddata->flags & FD_DATA_IS_INUSE)) {
-                errno = EBADF;
-                return (EBADF);
-        }
+		errno = EBADF;
+		return (EBADF);
+	}
 
-        if (fddata->absfname) {
-                free(fddata->absfname);
-                fddata->absfname = NULL;
-        }
+	if (fddata->absfname) {
+		free(fddata->absfname);
+		fddata->absfname = NULL;
+	}
 
-        fddata->flags = 0;
-        fddata->rawdev->cmn->stop_fn(fddata->rawdev->header.unitno);
-        fddata->rawdev = NULL;
-        fddata->rawdev_blocksize = 0;
-        fddata->rawdev_blockcount = 0;
-        fddata->rawdev_blockpos = 0;
-        fddata->rawdev_blockoffset = 0;
-        free(fddata->rawdev_blockbuf);
-        fddata->rawdev_blockbuf = NULL;
+	fddata->flags = 0;
+	drvheader = device_driver_header(fddata->rawdev);
+	if (drvheader && drvheader->stop_fn) {
+		drvheader->stop_fn(device_header(fddata->rawdev)->unitno);
+	}
+	fddata->rawdev = NULL;
+	fddata->rawdev_blocksize = 0;
+	fddata->rawdev_blockcount = 0;
+	fddata->rawdev_blockpos = 0;
+	fddata->rawdev_blockoffset = 0;
+	free(fddata->rawdev_blockbuf);
+	fddata->rawdev_blockbuf = NULL;
 
-        errno = EOK;
-        return (EOK);
+	errno = EOK;
+	return (EOK);
 }
