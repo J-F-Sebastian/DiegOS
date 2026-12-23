@@ -22,6 +22,6 @@
 
 #include <diegos/ui_drivers.h>
 
-extern grafics_driver_t vga_drv;
+extern graphics_driver_t vga_drv;
 
 #endif				// VGA_H_INCLUDED

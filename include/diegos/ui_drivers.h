@@ -107,7 +107,7 @@ typedef struct text_ui_driver {
 
 } text_driver_t;
 
-typedef struct grafics_ui_driver {
+typedef struct graphics_ui_driver {
 	/*
 	 * Common functionalities
 	 */
@@ -181,6 +181,6 @@ typedef struct grafics_ui_driver {
 	 */
 	int (*set_res_fn)(unsigned W, unsigned H, unsigned depth, int loose);
 
-} grafics_driver_t;
+} graphics_driver_t;
 
 #endif				// UI_DRIVERS_H_INCLUDED

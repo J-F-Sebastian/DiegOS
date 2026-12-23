@@ -572,7 +572,7 @@ static int vga_res(unsigned W, unsigned H, unsigned depth, int loose)
  * forward static declarations etc. etc.
  * Moreover, it is an initialization, no more than this...
  */
-grafics_driver_t vga_drv = {
+graphics_driver_t vga_drv = {
 	.cmn = {
 		.name = "vga",
 		.init_fn = vga_init,

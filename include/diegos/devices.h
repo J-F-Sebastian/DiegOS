@@ -116,9 +116,10 @@ typedef struct device {
 		char_driver_t *cdrv;
 		block_driver_t *bdrv;
 		text_driver_t *tdrv;
-		grafics_driver_t *gdrv;
+		graphics_driver_t *gdrv;
 		net_driver_t *ndrv;
 	};
+
 } device_t;
 
 /*

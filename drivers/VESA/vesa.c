@@ -757,7 +757,7 @@ static int set_resolution(unsigned W, unsigned H, unsigned depth, int loose)
  * forward static declarations etc. etc.
  * Moreover, it is an initialization, no more than this...
  */
-grafics_driver_t vesa_drv = {
+graphics_driver_t vesa_drv = {
 	.cmn = {
 		.name = "vesa",
 		.init_fn = vesa_init,

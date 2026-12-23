@@ -22,6 +22,6 @@
 
 #include <diegos/ui_drivers.h>
 
-extern grafics_driver_t vesa_drv;
+extern graphics_driver_t vesa_drv;
 
 #endif				// VESA_H_INCLUDED
