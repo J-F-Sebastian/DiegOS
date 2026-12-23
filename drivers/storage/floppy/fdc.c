@@ -848,13 +848,19 @@ static int run_fsm_to_ready(uint8_t drive)
 static int do_fd_request(block_request_t *req)
 {
 	int retcode;
+	unsigned int drive = req->disk;
+	unsigned int block_count;
 
 	if (!req || req->disk >= NR_DRIVES)
 		return (EINVAL);
+
 	if (!req->block_count)
 		return (EOK);
-	if (!req->buffer || (req->block_count > fdc_drv.block_count)
-	    || (req->start_block + req->block_count > fdc_drv.block_count))
+
+	block_count = current_type[drive]->cyls * 2 * current_type[drive]->secpt;
+
+	if (!req->buffer || (req->block_count > block_count)
+	    || (req->start_block + req->block_count > block_count))
 		return (EINVAL);
 
 	timer_set(controller_ctx.motor_timer, FALSE);
@@ -1264,8 +1270,6 @@ block_driver_t fdc_drv = {
 		.ioctrl_fn = fdc_ioctrl,
 		.status_fn = fdc_status,
 		.poll_fn = NULL},
-	.block_size = BLOCK_SIZE,
-	.block_count = 2880,
 	.write_fn = fdc_write,
 	.read_fn = fdc_read,
 	.write_multi_fn = fdc_write_multi,
