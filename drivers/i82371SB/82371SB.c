@@ -304,7 +304,7 @@ static int i82371sb_ide_ioctrl(void *arg, unsigned cmd, unsigned unitno)
 		return (EACCES);
 	}
 
-	return (EOK);
+	return (EIO);
 }
 
 static int i82371sb_ide_write(block_request_t *req, unsigned unitno)
