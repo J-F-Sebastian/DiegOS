@@ -46,7 +46,6 @@ static uint8_t compute_secperclus(uint16_t bytes_per_sector, uint32_t sectors)
 {
 	uint8_t retval = 1;
 	unsigned clusters = MAX_CLUSTERS;
-	sectors -= RES_SECTORS;
 
 	/*
 	 * Do not take into account the FAT area now.
@@ -80,6 +79,9 @@ int FAT_format(void *ctx, struct FATPartition *part)
 	if (!ctx || !part)
 		return (EINVAL);
 
+	if (part->reservedsectors < RES_SECTORS)
+		return (EINVAL);
+
 	for (i = 0; i < sizeof(part->label); i++)
 		if (FAT_check_character(part->label[i]))
 			return (EILSEQ);
@@ -107,7 +109,7 @@ int FAT_format(void *ctx, struct FATPartition *part)
 	memcpy(newvolume.PB.OEMName, "DiegOS  ", sizeof(newvolume.PB.OEMName));
 	newvolume.PB.BytsPerSec = geom.bytes_per_sector;
 	newvolume.PB.SecPerClus = part->secpercluster;
-	newvolume.PB.ResvdSecCnt = RES_SECTORS + part->reservedsectors;
+	newvolume.PB.ResvdSecCnt = part->reservedsectors;
 	newvolume.PB.NumFATs = NUM_FATS;
 	newvolume.PB.TotSec = sectors;
 
