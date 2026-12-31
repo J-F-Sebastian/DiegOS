@@ -24,9 +24,11 @@
 #include <errno.h>
 #include <diegos/kernel.h>
 #include <diegos/devices.h>
+#include <diegos/drivers_ioctl.h>
 
 #include "kprintf.h"
-#include "devices_private.h"
+#include "kernel_private.h"
+#include "disks_private.h"
 
 typedef struct device_int {
 	list_node header;
@@ -102,6 +104,18 @@ void start_devices_lib()
 	unsigned counter = 0;
 	driver_header_t *hdev;
 	device_header_t *hdrv;
+	device_t **diskdev = NULL;
+	device_t *diskret = NULL;
+	unsigned i = 0;
+	unsigned j, diskcount = 0;
+
+	if (devices_count[DEV_TYPE_BLOCK]) {
+		diskdev = calloc(devices_count[DEV_TYPE_BLOCK], sizeof(*diskdev));
+		if (!diskdev) {
+			kernel_panic("Failed allocating memory for disks");
+			return;
+		}
+	}
 
 	/*
 	 * Now loop and start drivers.
@@ -123,6 +137,7 @@ void start_devices_lib()
 				kerrprintf("Failed starting %s\n", ptr->dv.header.name);
 			} else {
 				counter++;
+				diskdev[i++] = &ptr->dv;
 			}
 			break;
 
@@ -151,6 +166,22 @@ void start_devices_lib()
 	}
 
 	kmsgprintf("%u devices started\n", counter);
+
+	if (diskdev) {
+		while (i--) {
+			for (j = 0; j < DISKS_PER_CONTROLLER_MAX; j++) {
+				diskret = disk_create(diskdev[i], j);
+				if (diskret) {
+					kmsgprintf("Disk %s created\n", diskret->header.name);
+					counter++;
+					diskcount++;
+				}
+			}
+		}
+		free(diskdev);
+	}
+
+	kmsgprintf("%u disks found\n", diskcount);
 }
 
 /*
@@ -395,4 +426,59 @@ unsigned device_get_count(unsigned type)
 	}
 
 	return ((type < DEV_TYPE_MAX) ? devices_count[type] : list_count(&device_list));
+}
+
+device_t *disk_create(device_t *dev, unsigned diskno)
+{
+	device_int_t *tmp;
+	block_driver_t *bdrv;
+	char temp[DEV_NAME_LEN + 1];
+	unsigned buffer;
+
+	if (!dev || (dev->header.type != DEV_TYPE_BLOCK)) {
+		return (NULL);
+	}
+
+	if (diskno >= DISKS_PER_CONTROLLER_MAX) {
+		return (NULL);
+	}
+
+	snprintf(temp, sizeof(temp), "%sd%1u", dev->header.name, diskno);
+	tmp = lookup_name(temp);
+
+	if (tmp) {
+		kerrprintf("Disk %s already in list, skipping ...\n", temp);
+		return (NULL);
+	}
+
+	buffer = diskno;
+	bdrv = device_block_driver(dev);
+	if (bdrv->cmn.ioctrl_fn(&buffer, BLK_GET_SEC, dev->header.unitno) != EOK) {
+		return (NULL);
+	}
+
+	tmp = calloc(1, sizeof(*tmp));
+
+	if (!tmp) {
+		kerrprintf("Out of memory for disk %s\n", temp);
+		return (NULL);
+	}
+	// Check ioctl to validate disk existance
+	memcpy(tmp->dv.header.name, temp, sizeof(tmp->dv.header.name));
+	tmp->dv.header.unitno = dev->header.unitno;
+	tmp->dv.header.type = dev->header.type;
+	tmp->dv.bdev = dev->bdev;
+	tmp->dv.bdev.diskno = diskno;
+
+	if (EOK != insert_device(tmp)) {
+		kerrprintf("Disk %s failed list insertion\n", temp);
+		free(tmp);
+		return (NULL);
+	}
+
+	kmsgprintf("Created disk %s\n", temp);
+
+	devices_count[DEV_TYPE_BLOCK]++;
+
+	return (&tmp->dv);
 }

@@ -24,7 +24,14 @@
 #include <stddef.h>
 #include <diegos/drivers.h>
 
+/*
+ * Device name length in bytes, excluding terminating NULL
+ */
 #define DEV_NAME_LEN (15)
+/*
+ * Default block size (sector size for disks).
+ */
+#define DEF_BLOCK_SIZE (512)
 
 enum DEVICE_TYPE {
 	/*
