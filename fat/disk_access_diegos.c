@@ -21,7 +21,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
-#include <diegos/devices.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <diegos/ioctl.h>
+#include <diegos/ioctls/blk_ioctl.h>
+#include <fs/partition.h>
 
 #include "disk_access.h"
 
@@ -31,36 +35,47 @@
 
 struct my_context {
 	struct disk_geometry geom;
-	device_t *disk;
+	int disk;
 };
 
 int disk_init(const char *dev, void **ctx)
 {
-	device_t *disk = 0;
-	size_t len;
-	char devname[DEV_NAME_LEN + 1] = { 0 };
+	int disk = 0;
+	char devname[64] = { 0 };
 	struct disk_geometry geom;
 	struct my_context *context;
+	partition_cdp_t cdp;
+	unsigned data;
 
-	len = strcspn(dev, "/");
-
-	if (!dev || !ctx || !len || (len > DEV_NAME_LEN))
+	if (!dev || !ctx)
 		return (EINVAL);
 
+	if (partition_name2cdp(dev, &cdp) != EOK) {
+		return (EINVAL);
+	}
+
 	memset(devname, 0, sizeof(devname));
-	strncpy(devname, dev, len);
+	snprintf(devname, sizeof(devname), "/dev/%.11sd%1u", cdp.controller, cdp.disk);
 
 	*ctx = NULL;
-	disk = device_lookup_name(devname);
-	if (!disk) {
+	disk = open(devname, O_RDWR, 0);
+	if (disk < 0) {
 		return (ENODEV);
 	}
 
-	if (disk->header.type != DEV_TYPE_BLOCK)
-		return (EPERM);
+	data = cdp.disk;
+	if (ioctl(disk, BLK_GET_LBA, &data) != EOK) {
+		close(disk);
+		return (EIO);
+	}
+	geom.num_of_sectors = data;
 
-	geom.bytes_per_sector = disk->bdrv->block_size;
-	geom.num_of_sectors = disk->bdrv->block_count;
+	data = cdp.disk;
+	if (ioctl(disk, BLK_GET_SEC, &data) != EOK) {
+		close(disk);
+		return (EIO);
+	}
+	geom.bytes_per_sector = data;
 
 	context = malloc(sizeof(*context));
 	if (!context) {
@@ -81,6 +96,7 @@ int disk_done(void *ctx)
 	if (!mctx)
 		return (EINVAL);
 
+	close(mctx->disk);
 	memset(mctx, 0, sizeof(*mctx));
 	free(mctx);
 
@@ -102,8 +118,7 @@ int disk_get_geometry(void *ctx, struct disk_geometry *geom)
 
 int disk_read(void *ctx, unsigned sec, unsigned numsec, char *buf)
 {
-	int status;
-	int retcode;
+	ssize_t retcode;
 	struct my_context *mctx = (struct my_context *)ctx;
 
 	if (!mctx ||
@@ -114,25 +129,13 @@ int disk_read(void *ctx, unsigned sec, unsigned numsec, char *buf)
 		return (EINVAL);
 	}
 
-	status = device_io_rq_lock(mctx->disk);
-	if (status != EOK) {
-		return (status);
+	lseek(mctx->disk, sec * mctx->geom.bytes_per_sector, SEEK_SET);
+	retcode = read(mctx->disk, buf, numsec * mctx->geom.bytes_per_sector);
+	if (retcode < 0) {
+		return (EIO);
 	}
-
-	status =
-	    device_io_rq_add_read(mctx->disk, buf, numsec * mctx->geom.bytes_per_sector, sec, 0);
-
-	if (status != EOK) {
-		device_io_rq_abort(mctx->disk);
-		device_io_rq_unlock(mctx->disk);
-		return (status);
-	}
-
-	status = device_io_rq_commit(mctx->disk, &retcode);
-	device_io_rq_unlock(mctx->disk);
-
-	if (status != EOK || retcode != EOK) {
-		return (status == EOK) ? (retcode) : (status);
+	if (retcode != (ssize_t) (numsec * mctx->geom.bytes_per_sector)) {
+		return (EIO);
 	}
 
 	return (EOK);
@@ -140,8 +143,7 @@ int disk_read(void *ctx, unsigned sec, unsigned numsec, char *buf)
 
 int disk_write(void *ctx, unsigned sec, unsigned numsec, const char *buf)
 {
-	int status;
-	int retcode;
+	ssize_t retcode;
 	struct my_context *mctx = (struct my_context *)ctx;
 
 	if (!mctx ||
@@ -152,25 +154,13 @@ int disk_write(void *ctx, unsigned sec, unsigned numsec, const char *buf)
 		return (EINVAL);
 	}
 
-	status = device_io_rq_lock(mctx->disk);
-	if (status != EOK) {
-		return (status);
+	lseek(mctx->disk, sec * mctx->geom.bytes_per_sector, SEEK_SET);
+	retcode = write(mctx->disk, buf, numsec * mctx->geom.bytes_per_sector);
+	if (retcode < 0) {
+		return (EIO);
 	}
-
-	status =
-	    device_io_rq_add_write(mctx->disk, buf, numsec * mctx->geom.bytes_per_sector, sec, 0);
-
-	if (status != EOK) {
-		device_io_rq_abort(mctx->disk);
-		device_io_rq_unlock(mctx->disk);
-		return (status);
-	}
-
-	status = device_io_rq_commit(mctx->disk, &retcode);
-	device_io_rq_unlock(mctx->disk);
-
-	if (status != EOK || retcode != EOK) {
-		return (status == EOK) ? (retcode) : (status);
+	if (retcode != (ssize_t) (numsec * mctx->geom.bytes_per_sector)) {
+		return (EIO);
 	}
 
 	return (EOK);
