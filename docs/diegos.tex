@@ -111,7 +111,7 @@ information contained herein.}
 \dictum[Darth Vader]{
 I find your lack of faith disturbing.
 }
-\newpage
+\vfill
 \section*{Inheritance and other inspirations}
 I approached the world of computing when I was 8 years old.
 
@@ -238,7 +238,7 @@ One way is to make it so simple that there are obviously
 no deficiencies and the other way is to make it so complicated
 that there are no obvious deficiencies.
 }
-\newpage
+\vfill
 \section{Design}
 {\myOS} has been designed to be a simple application running on top of bare metal.
 It is compiled and linked as a single binary image, a single process application able to run 
@@ -253,18 +253,22 @@ online, or what are commonly known as realtime OS.
 The hardware abstration is implemented with a well defined virtual interface
 architecture commonly known as \textbf{HAL} or Hardware Abstraction Layer.
 
-{\myOS} is designed to be configurable, and the
-first configuration step is
-the definition of a set of options to be used at compile time to instruct the code and
-the compiler on what to do with very specific aspects of the system, like
-context switching, interrupt handling, size of memory, size of buffers,
-maximum number of threads, instruction set to be used.
+{\myOS} is designed to be configurable, for this purpose a whole set of include files
+is available under the \texttt{build} folder to compose a target makefile with
+the definition of the options to be used at compile time.
+The resulting makefile will pass options to the compiler to configure very specific
+aspects of the system, like context switching, interrupt handling, size of memory, size of buffers,
+maximum number of threads and the instruction set to be used.
 
 \subsection{Overview}
-Using a bottom-up perspective the system is split into 3 layers with foundations consisting of
-the \textbf{HAL} for the kernel and the hardware for \textbf{Drivers}.
-Drivers are logically next to the kernel and the HAL because they access hardware directly
-(this is shared with the HAL) and they are a part of the kernel (same privilege but no abstraction).
+The system is split into 3 layers with foundations consisting of the \textbf{HAL} for the kernel
+and the hardware for \textbf{Drivers}.
+\textbf{Drivers} are next to the kernel and the \textbf{HAL} because they access hardware directly
+(this is shared with the \textbf{HAL}) and they are an intimate part of the kernel with the same privileges.
+\textbf{Drivers} are the link between hardware and software, the connection between the logical operation
+to be achieved, for instance reading a spreadsheet, and the physical operation to be performed, commanding
+a hard disk to read bytes from a sector.
+It is understood that a driver can compile for different platforms, a HAL is constrained to one single platform.
 \hfill
 
 \begin{tcolorbox}[enhanced,adjusted title=Hardware,drop fuzzy shadow]
@@ -328,7 +332,7 @@ Drivers are logically next to the kernel and the HAL because they access hardwar
 \end{tcolorbox}
 \hfill
 
-At the foundations of {\myOS} there is the {\color{Red}\textbf{HAL}} which is a virtualization of
+At the foundations of {\myOS} there is the \textbf{HAL} which is a virtualization of
 \marginline{\footnotesize{the system foundations}}
 common functions or operations to be performed by hardware or by platform-specific instructions.
 This part of the software is responsible for the correct execution of a context switch,
@@ -338,26 +342,57 @@ BIOS management and parameters access, possibly BIOS routines execution
 its execution mode when entering BIOS code.},
 handling of boot parameters, and a lot more.
 
-Side-by-side with the HAL there are {\color{Violet}\textbf{Drivers}} with a well-defined interface used to access hardware
-devices. Drivers are sensitive and prone to fatal errors and need to mess with
-interrupts. They are logically side-by-side with the kernel as highest privileges are required to
+The \textbf{HAL} is completely platform dependent, it is not possible to adapt or recompile a
+\textbf{HAL} for multiple targets. every target has its own \textbf{HAL} implementation as every platform
+has details which would be difficult to manage with common code.
+As an example, consider a possible implementation of the routines used to configure the MMU
+\footnote{Memory Management Unit}
+of the processor; it is hard to find 2 processor architectures sharing the same bits and registers and logic
+for their MMU --- and adding tons of defines and configuration wrappers in header files would not help making an easier approach.
+Still, the operating system does not really need to know or expose these details, it needs an interface to
+command the hardware in mapping a logical memory space onto a physical memory space; this operation is the same
+for any target, but need to be performed differently.
+The \textbf{HAL} gets into the picture by adding software with one interface but different implementations, a dedicated, customized,
+target-specific piece of software which is completely custom.
+
+Next to the \textbf{HAL} and the \textbf{kernel}
+\marginline{\footnotesize{drivers}}
+there are \textbf{drivers} with a well-defined interface
+virtualizing access to hardware devices.
+Unlike the \textbf{HAL} the implementation of a \textbf{driver} may be portable because the offered interface
+does not virtualize hardware but it rather commonize access to it.
+A \textbf{driver} obviously abstract the software from hardware details, but the abstraction is dedicated
+to the I/O operations, not the hardware properties.
+
+As an example a driver can use the \textbf{HAL} to handle interrupts so it won't need to know \textit{how} the processor
+or the interrupt controller works, and at the same time it won't let the software \textit{access}
+the internals of the device it is running; the software will not be able to \textit{use} the hardware, just
+perform I/O with it.
+
+This is the main reason why a \textbf{driver} can be portable: if the \textbf{driver} uses the \textbf{HAL} to handle hardware and it
+commands hardware to exchange data it can be compiled for different platforms and targets, provided it won't execute
+privileged instructions, or require very specific features present in one platform only.
+
+\textbf{Drivers} are sensitive and prone to fatal errors and need to mess with interrupts.
+They are logically side-by-side with the kernel as highest privileges are required to
 handle hardware resources and no other part of the system is allowed to run drivers --- only the kernel
 can create an instance of a driver and start it.
 
-The starting layer is the {\color{Cyan}\textbf{Kernel}},
+The first software layer is the \textbf{Kernel},
 \marginline{\footnotesize{1\textsuperscript{st} layer: the Kernel}}
 composed of several items like a mutex manager to coordinate
 concurrency between threads, an alarm manager to implement timers, an event manager
-to exchange messages between threads, barriers, spin locks, \textbf{I/O} support for drivers.
-The inner part of the core is all about thread management and is not directly exposed
+to exchange messages between threads, barriers, spin locks, I/O support through drivers.
+The inner part of the core is all about threads management and is not directly exposed
 to other modules, a specific kernel API can be used to access those components
 from applications.
 
-The middle layer is occupied by {\color{Yellow}\textbf{Libraries}}, any kind of API or utility
+The second layer is occupied by \textbf{Libraries}, any kind of API or utility
 \marginline{\footnotesize{2\textsuperscript{nd} layer: the Libraries}}
 which can be used by both the kernel and the applications.
 They are logically above the first layer as they implement an abstraction for algorithms
- and data structures to use raw memory, files or network connections.
+and data structures to use raw memory, files or network connections.
+This layer is a point of contact between applications and kernel.
 
 In {\myOS} both the kernel and the applications can
 use public functions exposed by the library layer.
@@ -367,10 +402,10 @@ clear that code segregation was bloating the kernel and memory footprint was gro
 in kernel and library codebases.
 
 In order to keep the binary size as small as possible a compromise is put in
-place, which is, to share code --- and not data --- between kernel and
+place, which is, to share code --- but not data --- between kernel and
 applications.
 
-The top layer is occupied by {\color{Green}\textbf{Applications}} which are the actual
+The final layer is occupied by \textbf{Applications} which are the actual
 \marginline{\footnotesize{3\textsuperscript{rd} layer: the Applications}}
 portion of the code written by developers to do something useful. Although
 \textbf{applications} recalls user space processes there is no concept of user and 
@@ -387,17 +422,19 @@ The following sections provide further details for each layer.
 Software need hardware to run; a lot of software components need to interact 
 with some piece of hardware which is able to offer features not achievable in
 other ways.
+
 For instance, a software alarm need a timer to measure time and understand when
 the alarm is expired; a timer need to count seconds with the best resolution possible,
 and the reference source of this "ticking" is usually a crystal oscillator.
 Measuring the crystal signal is performed in hardware as it is an analog signal which
 is sampled, quantized, and accumulated in a counting register.
-The output of hardware is a measure of time, and the software will
+The output of the hardware is a measure of time, and the software will
 use it to track time passing by; but from a logical point of view the
 function of time accounting \textbf{does not} depend on hardware as it is purely abstract,
 seconds and days are the same quantities indipendently from the hardware they are computed on.
 .\footnote{Hardware timers may have different resolutions and different
 clock sources, nevertheless they perform the same task with the same logic.}
+
 Software need to be informed when a peripheral (hardware) changes state, or
 fails, or has data ready to be handled.
 This notification is achieved by interrupting the processor --- so interrupting software
@@ -413,11 +450,11 @@ view the operation to be performed is the same: software need to know which
 device asked for attention.
 
 The \textbf{HAL} layer can be used to have a common interface between
-\textit{software} and \textit{hardware functionality}; the abstraction created
-by this layer has to be generic enough to cover most hardware features, while
-the same should be invisible to the caller.
+\textit{software} and a \textit{hardware functionality}; the abstraction created
+by this layer has to be generic enough to cover all hardware details and make them
+invisible to the caller.
 In few words, the software invoking the Hardware Abstraction Layer expects an
-output from the API which is consistent and identical on different platforms;
+output from it which is consistent and identical on different platforms;
 the same software calling the same \textbf{HAL} interface callback will output the same
 results independently from the underlying hardware.
 
@@ -436,12 +473,16 @@ correct amount of interrupts, the correct amount of priorities, and will let
 the software map the hardware interrupt lines to their logical counterpart in
 software. When an interrupt is triggered, the \textbf{HAL} layer will call a
 specific routine in charge of servicing the interrupt.
+
 The operating system or any driver will then just need to map interrupts,
-register callbacks, and run.
+register a callback, and run. The hardware functionality is reduced to a notification
+of a numbered interrupt, it does not matter what the hardware do to implement
+or service the interrupt.
+
 There is a clear tradeoff between performance and abstraction when making use
 of a \textbf{HAL} layer: abstraction needs software, software needs execution time,
 and execution time raises delay.
-In reverse the ability to use multiple hardware with the same interfaces increase
+In reverse the ability to use multiple hardware with the same interfaces reduce
 the test surface of the software which increase stability in the long period.
 
 \subsection{Layer 1a: The drivers}
@@ -449,13 +490,15 @@ the test surface of the software which increase stability in the long period.
 internals of the kernel \textbf{not} exposed to applications, and usually
 implement \textit{interrupt routines} which requires access to sensitive
 resources offered by the processor or the platform or the kernel itself.
-It is not possible to implement a single common interface for all \textbf{drivers}
+It is not possible to implement a single common interface for all kind of \textbf{drivers}
 because the hardware they are supposed to use show different behaviors and require
 different logics when operated; likewise the same hardware might be driven by
-different drivers with different behaviors.\\
+different drivers with different behaviors.
+
 As an example a driver implementing a \texttt{TTY} might use a graphic card to print
 text in lines on video; a driver implementing graphics might use the same graphic card to plot
-lines and circles.\\
+lines and circles.
+
 {\myOS} interfaces have been conceived to share ("inherit") a common
 set of properties, adding specializations when needed.\footnote{Just like objects inheritance
 it is possible to extend a function calls structure with another function calls structure.}
@@ -778,7 +821,7 @@ Little did I know that I would be fortunate enough to develop several
 operating systems in my lifetime; developing one is a rare opportunity for
 anyone.
 }
-\newpage
+\vfill
 The kernel, the libraries, the applications, they are all parts of a whole
 system. A system with a well defined target: start applications and make them
 run in a steady environment.
@@ -819,7 +862,6 @@ of breaking and resuming the boot process, perform diagnostics and support early
 	\draw[->,thick] (FBL.east) -- (SBL.west);
 	\draw[->,thick] (SBL.east) -- (RUN.west);
 \end{tikzpicture}
-\medskip
 
 In {\myOS} the system loader is usually merged on top of the OS header in order to compose
 a single binary file, so that the \texttt{SoC} will execute the binary --- either from memory or from ROM --- 
@@ -931,11 +973,13 @@ at user's will.
 
 \section{The Kernel}
 The core functionalities of {\myOS} are enclosed in this part of the software.
+
 The kernel is a single instance, single processor component; it does not
 support any kind of memory protection, and it is expecting to be able to access the
 whole address space with no restrictions. As mentioned before, there could be restrictions
 on the address space, but the OS must still be able to drive all the hardware and must
 be able to access all the memory address space.
+
 The kernel does not support threads contention or access privilege, so any portion of
 the code (and consequently any thread) is able to peek or poke any memory location or 
 access any hardware device.
@@ -950,6 +994,7 @@ There are a number of services offered by the kernel to support applications wit
 in a away that it is possible to keep a separation between processes in term of resources and code.
 These services offer synchronization with time, between processes, resource contention facilities and
 input/output management.
+
 A schema of the structure of these services is sketched in figure \ref{fig:tikz-thekernel} at page \pageref{fig:tikz-thekernel}. 
 
 \begin{figure}
@@ -1039,7 +1084,7 @@ thread will be killed.} but at least one thread must be ready to run at any time
 
 \begin{figure}
     \centering
-\resizebox{\textwidth}{!}{%
+\resizebox{0.90\textwidth}{!}{%
 \begin{tikzpicture}[
     x=0.02cm,
     y=-0.02cm,
@@ -1483,28 +1528,28 @@ front ends, interfaces, databases, applications.
 There's no way that a high school punk can put a dime into a telephone and break into our system!
 He's got to be working with somebody else. He's got to be!
 }
-\newpage
+\vfill
 \lipsum
 
 \chapter{The Networking infrastructure}
 \dictum[Maverick and Goose]{
 I feel the need... the need for speed!
 }
-\newpage
+\vfill
 \lipsum
 
 \chapter{The System Console}
 \dictum[Andrew S. Tanenbaum]{
 I can type faster than I can point. And my mother told me that pointing is impolite.
 }
-\newpage
+\vfill
 \lipsum
 
 \chapter{The Debug Infrastructure}
 \dictum[Travis Penn]{
 Assumption is the mother of all fuck-ups!
 }
-\newpage
+\vfill
 \lipsum
 
 \chapter{The Kernel Implementation}
@@ -1517,7 +1562,7 @@ you want to believe.\\
 You take the red pill --- you stay in Wonderland
 and I show you how deep the rabbit hole goes.
 }
-\newpage
+\vfill
 \subsection{Recommendations and other suggestions}
 The core functionalities are very simple: spawn a number of execution threads, run all
 of them one by one, interrupts \textbf{cannot and must not} invoke a context switch,
