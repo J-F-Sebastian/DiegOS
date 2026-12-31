@@ -427,7 +427,7 @@ int FAT_mount(void *ctx, uint32_t first_sec_on_disk, struct FATVolume *vol)
 	if (!buffer)
 		return (ENOMEM);
 
-	if (diskRead(vol, 0, 1, buffer)) {
+	if (diskRead(vol, 0, first_sec_on_disk, buffer)) {
 		free(buffer);
 		return (EIO);
 	}
