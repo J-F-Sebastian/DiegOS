@@ -70,4 +70,6 @@
 #define IOCTL_NR(nr)		(((nr) >> IOCTL_NRSHIFT) & IOCTL_NRMASK)
 #define IOCTL_SIZE(nr)		(((nr) >> IOCTL_SIZESHIFT) & IOCTL_SIZEMASK)
 
+int ioctl(int fd, unsigned op, void *arg);
+
 #endif
