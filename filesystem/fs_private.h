@@ -39,8 +39,10 @@ typedef struct partitions {
 
 typedef struct volumes {
 	list_node header;
+	/* Volume data */
 	volume_t volume;
-	void *vol_context;
+	/* Pointer to opaque context */
+	void *opaque;
 } volumes_t;
 
 /*

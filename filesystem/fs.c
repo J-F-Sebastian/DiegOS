@@ -21,7 +21,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
+#include <ctype.h>
+#include <unistd.h>
+#include <fcntl.h>
 #include <diegos/kernel.h>
+#include <diegos/drivers_ioctl.h>
 #include <fs/fs.h>
 #include <fs/bpb_data.h>
 #include <fs/mbr_data.h>
@@ -34,41 +38,104 @@
 static LIST_STATIC_INIT(partitions_list);
 static LIST_STATIC_INIT(volumes_list);
 
-int fs_search_for_partitions(device_t *dev, unsigned dsk)
+static int disk_name2cdp(const char *diskname, partition_cdp_t *cdp)
 {
-	int status = EOK;
+	size_t pos = 0;
+	size_t len = strlen(diskname);
+
+	while (diskname[pos] && (isalpha(diskname[pos])) && (pos < len)) {
+		pos++;
+	}
+
+	if (pos == 0 || (pos == len)) {
+		return (EINVAL);
+	}
+
+	if (!(pos < sizeof(cdp->controller) || !isdigit(diskname[pos]))) {
+		return (ESYNTAX);
+	}
+
+	memset(cdp, 0, sizeof(*cdp));
+	strncpy(cdp->controller, diskname, pos + 1);
+
+	++pos;
+	if (pos > len - 2) {
+		return (ESYNTAX);
+	}
+
+	if (diskname[pos] != 'd') {
+		return (ESYNTAX);
+	}
+
+	++pos;
+	cdp->disk = 9 - ('9' - diskname[pos]);
+	cdp->partition = 0;
+
+	return (EOK);
+}
+
+int fs_search_for_partitions(const char *diskname)
+{
 	int retcode;
 	partitions_t *partpriv;
 	unsigned part_counter = 0, i;
-	char buffer[512];
+	char buffer[DEF_BLOCK_SIZE];
 	struct BPB *pbpb;
 	struct MBR *pmbr;
+	int fd;
+	partition_cdp_t cdp;
+	unsigned lba_sectors;
 
-	status = device_io_rq_lock(dev);
-	if (status != EOK) {
-		return (status);
+	if (!diskname) {
+		return (EINVAL);
 	}
 
-	status = device_io_rq_add_read(dev, buffer, sizeof(buffer), 0, dsk);
-	if (status != EOK) {
-		device_io_rq_unlock(dev);
-		return (status);
+	/*
+	 * skip /dev/
+	 */
+	if (disk_name2cdp(diskname + 5, &cdp) != EOK) {
+		printf("Bad partition name %s\n", diskname + 5);
+		return (EINVAL);
 	}
 
-	status = device_io_rq_commit(dev, &retcode);
-	device_io_rq_unlock(dev);
+	fd = open(diskname, O_RDONLY, 0);
+	if (fd < 0) {
+		printf("failed opening %s : %s\n", diskname, strerror(errno));
+		return (EIO);
+	}
 
-	if (status != EOK || retcode != EOK) {
-		return (status == EOK) ? (retcode) : (status);
+	retcode = read(fd, buffer, sizeof(buffer));
+	if (retcode != sizeof(buffer)) {
+		printf("failed reading %s : %s\n", diskname, strerror(errno));
+		close(fd);
+		return (EIO);
+	}
+
+	lba_sectors = cdp.disk;
+	retcode = ioctl(fd, BLK_GET_LBA, &lba_sectors);
+	if (retcode != EOK) {
+		printf("failed getting sectors for %s : %s\n", diskname, strerror(errno));
+		close(fd);
+		return (EIO);
+	}
+
+	retcode = close(fd);
+	if (retcode != EOK) {
+		return (retcode);
+	}
+
+	/*
+	 * Check if this is a boot sector or not
+	 */
+	if ((buffer[510] != (char)0x55) || (buffer[511] != (char)0xAA)) {
+		return (ENXIO);
 	}
 
 	/*
 	 * Look for MBR or a boot floppy
 	 */
 	pbpb = (struct BPB *)buffer;
-	if ((pbpb->boot_signature[0] == (char)0x55) &&
-	    (pbpb->boot_signature[1] == (char)0xAA) &&
-	    (strncmp(pbpb->BS_FilSysType, "FAT16.1 ", sizeof(pbpb->BS_FilSysType)) == 0)) {
+	if (strncmp(pbpb->BS_FilSysType, "FAT16.1 ", sizeof(pbpb->BS_FilSysType)) == 0) {
 
 		/* Floppy disk image with FAT16.1 file system */
 		partpriv = malloc(sizeof(*partpriv));
@@ -76,16 +143,15 @@ int fs_search_for_partitions(device_t *dev, unsigned dsk)
 			return (ENOMEM);
 		}
 
-		partpriv->dev = dev;
-		partpriv->partition.drive_no = dsk;
+		partpriv->dev = device_lookup_name(diskname + 5);
+		partpriv->partition.disk_no = cdp.disk;
 		partpriv->partition.partition_no = part_counter++;
 		partpriv->partition.start_sector = 1;
-		partpriv->partition.end_sector = dev->bdrv->block_count - 1;
-		snprintf(partpriv->partition.name,
-			 sizeof(partpriv->partition.name),
-			 "%s/d%d/p%d",
-			 dev->header.name,
-			 partpriv->partition.drive_no, partpriv->partition.partition_no);
+		partpriv->partition.end_sector = lba_sectors - 1;
+		if (partition_cdp2name(&cdp, partpriv->partition.name) != EOK) {
+			free(partpriv);
+			return (EINVAL);
+		}
 
 		if (EOK != list_append(&partitions_list, &partpriv->header)) {
 			free(partpriv);
@@ -100,73 +166,65 @@ int fs_search_for_partitions(device_t *dev, unsigned dsk)
 		 * parse MBR
 		 */
 		pmbr = (struct MBR *)buffer;
-		if ((pmbr->boot_signature[0] == (char)0x55) &&
-		    (pmbr->boot_signature[1] == (char)0xAA)) {
-			for (i = 0; i < NELEMENTS(pmbr->partitions); i++) {
+		for (i = 0; i < NELEMENTS(pmbr->partitions); i++) {
 
-				partpriv = malloc(sizeof(*partpriv));
-				if (!partpriv) {
-					return (ENOMEM);
+			partpriv = malloc(sizeof(*partpriv));
+			if (!partpriv) {
+				return (ENOMEM);
+			}
+
+			if (pmbr->partitions[i].type == PART_FAT16_1) {
+				/* FAT16.1 partition */
+				partpriv->dev = device_lookup_name(diskname + 5);
+				partpriv->partition.disk_no = cdp.disk;
+				partpriv->partition.partition_no = part_counter++;
+				partpriv->partition.start_sector =
+				    pmbr->partitions[i].LBA_first_sector;
+				partpriv->partition.end_sector =
+				    partpriv->partition.start_sector +
+				    pmbr->partitions[i].num_of_sectors - 1;
+				if (partition_cdp2name(&cdp, partpriv->partition.name) != EOK) {
+					free(partpriv);
+					return (EINVAL);
 				}
 
-				if (pmbr->partitions[i].type == PART_FAT16_1) {
-					/* FAT16.1 partition */
-					partpriv->dev = dev;
-					partpriv->partition.drive_no = dsk;
-					partpriv->partition.partition_no = part_counter++;
-					partpriv->partition.start_sector =
-					    pmbr->partitions[i].LBA_first_sector;
-					partpriv->partition.end_sector =
-					    partpriv->partition.start_sector +
-					    pmbr->partitions[i].num_of_sectors - 1;
-					snprintf(partpriv->partition.name,
-						 sizeof(partpriv->partition.name), "%s/d%d/p%d",
-						 dev->header.name, partpriv->partition.drive_no,
-						 partpriv->partition.partition_no);
+				if (EOK != list_append(&partitions_list, &partpriv->header)) {
+					free(partpriv);
+					return (EPERM);
+				}
+				printf("Add %s", partpriv->partition.name);
+				if (pmbr->partitions[i].status & 0x80) {
+					printf(", ACTIVE\n");
+				} else {
+					putchar('\n');
+				}
+			} else if (pmbr->partitions[i].type == PART_AOPDS) {
+				/* DiegOS boot partition */
+				partpriv->dev = device_lookup_name(diskname + 5);
+				partpriv->partition.disk_no = cdp.disk;
+				partpriv->partition.partition_no = part_counter++;
+				partpriv->partition.start_sector =
+				    pmbr->partitions[i].LBA_first_sector;
+				partpriv->partition.end_sector =
+				    partpriv->partition.start_sector +
+				    pmbr->partitions[i].num_of_sectors - 1;
 
-					if (EOK != list_append(&partitions_list, &partpriv->header)) {
-						free(partpriv);
-						return (EPERM);
-					}
-					//printf("Add %s file system is %8.8s", part->name,
-					//       "FAT16.1");
-					printf("Add %s", partpriv->partition.name);
-					if (pmbr->partitions[i].status & 0x80) {
-						printf(", ACTIVE\n");
-					} else {
-						putchar('\n');
-					}
-				} else if (pmbr->partitions[i].type == PART_AOPDS) {
-					/* DiegOS boot partition */
-					partpriv->dev = dev;
-					partpriv->partition.drive_no = dsk;
-					partpriv->partition.partition_no = part_counter++;
-					partpriv->partition.start_sector =
-					    pmbr->partitions[i].LBA_first_sector;
-					partpriv->partition.end_sector =
-					    partpriv->partition.start_sector +
-					    pmbr->partitions[i].num_of_sectors - 1;
+				if (partition_cdp2name(&cdp, partpriv->partition.name) != EOK) {
+					free(partpriv);
+					return (EINVAL);
+				}
 
-					snprintf(partpriv->partition.name,
-						 sizeof(partpriv->partition.name),
-						 "%s/d%d/p%d",
-						 dev->header.name,
-						 partpriv->partition.drive_no,
-						 partpriv->partition.partition_no);
+				if (EOK != list_append(&partitions_list, &partpriv->header)) {
+					free(partpriv);
+					return (EPERM);
+				}
 
-					if (EOK != list_append(&partitions_list, &partpriv->header)) {
-						free(partpriv);
-						return (EPERM);
-					}
-
-					printf("Add %s, DiegOS boot partition",
-					       partpriv->partition.name);
-					/* Error !!! */
-					if ((pmbr->partitions[i].status & 0x80) == 0) {
-						printf(", NOT ACTIVE?\n");
-					} else {
-						putchar('\n');
-					}
+				printf("Add %s, DiegOS boot partition", partpriv->partition.name);
+				/* Error !!! */
+				if ((pmbr->partitions[i].status & 0x80) == 0) {
+					printf(", NOT ACTIVE?\n");
+				} else {
+					putchar('\n');
 				}
 			}
 		}
@@ -175,45 +233,142 @@ int fs_search_for_partitions(device_t *dev, unsigned dsk)
 	return 0;
 }
 
-int fs_mount_all_partitions()
+int fs_mount_partition(const char *partname, const char letter)
 {
 	partitions_t *part;
 	volumes_t *vol;
+	void *ctx = NULL;
+	struct FATVolume *fatvol;
+
+	if (!partname || !isalpha(letter))
+		return (EINVAL);
+
+	/*
+	 * Start looking for the partition
+	 */
+	if (list_count(&partitions_list) == 0)
+		return (ENOTFOUND);
+
+	part = list_head(&partitions_list);
+	while (part) {
+		if (strncmp(part->partition.name, partname, sizeof(part->partition.name)) == 0)
+			break;
+		part = (partitions_t *) (part->header.next);
+	}
+
+	if (!part)
+		return (ENOTFOUND);
+
+	/*
+	 * Check if the name 'letter' is already mounted,
+	 * and check if the specified partition is already mounted
+	 */
+	vol = list_head(&volumes_list);
+	while (vol) {
+		if (vol->volume.mount_letter == toupper(letter)) {
+			return (EBUSY);
+		}
+		if (strncmp
+		    (vol->volume.partition->name, partname,
+		     sizeof(vol->volume.partition->name)) == 0) {
+			return (EBUSY);
+		}
+		vol = (volumes_t *) (vol->header.next);
+	}
+
+	/*
+	 * Try mounting FAT16.1
+	 */
+	fatvol = calloc(1, sizeof(*fatvol));
+	if (!fatvol)
+		return (ENOMEM);
+
+	vol = calloc(1, sizeof(*vol));
+	if (!vol) {
+		free(fatvol);
+		return (ENOMEM);
+	}
+
+	if (disk_init(part->partition.name, &ctx) == EOK) {
+		if (FAT_mount(ctx, part->partition.start_sector, fatvol) != EOK) {
+			disk_done(ctx);
+			free(fatvol);
+			free(vol);
+			return (EPERM);
+		}
+		/* Floppy disk image with FAT16.1 file system */
+		vol->opaque = fatvol;
+		vol->volume.partition = &part->partition;
+		vol->volume.flags = VOLUME_IS_MOUNTED | VOLUME_IS_VALID;
+		vol->volume.mount_letter = toupper(letter);
+		vol->volume.opaque = ctx;
+
+		if (EOK != list_append(&volumes_list, &vol->header)) {
+			FAT_unmount(fatvol);
+			disk_done(ctx);
+			free(fatvol);
+			free(vol);
+			return (EPERM);
+		}
+		printf("Mount volume %c on %s file system is FAT16.1\n",
+		       vol->volume.mount_letter, part->partition.name);
+	}
+
+	return (EOK);
+}
+
+int fs_unmount_partition(const char letter)
+{
+	volumes_t *vol;
+	int retcode;
+
+	if (!isalpha(letter))
+		return (EINVAL);
+
+	/*
+	 * Check if the name 'letter' is mounted
+	 */
+	vol = list_head(&volumes_list);
+	while (vol) {
+		if (vol->volume.mount_letter == toupper(letter)) {
+			break;
+		}
+		vol = (volumes_t *) (vol->header.next);
+	}
+
+	if (!vol)
+		return (ENOTFOUND);
+
+	retcode = FAT_unmount((struct FATVolume *)vol->opaque);
+	if (retcode)
+		return (retcode);
+
+	disk_done(vol->volume.opaque);
+	free(vol->opaque);
+	free(vol);
+
+	return (EOK);
+}
+
+int fs_mount_all_partitions()
+{
+	partitions_t *part;
 	char letter = 'A';
-	void *ctx;
-	struct FATVolume fatvol;
+	int retcode;
 
 	if (list_count(&partitions_list) == 0)
 		return (EOK);
 
 	part = list_head(&partitions_list);
 	while (part) {
-		/*
-		 * Try mounting FAT16.1
-		 */
-		if ((disk_init(part->partition.name, &ctx) == EOK) &&
-		    (FAT_mount(ctx, part->partition.start_sector, &fatvol) == EOK)) {
-			/* Floppy disk image with FAT16.1 file system */
-			vol = malloc(sizeof(*vol));
-			if (!vol) {
-				return (ENOMEM);
-			}
-
-			vol->volume.partition = &part->partition;
-			vol->volume.flags = VOLUME_IS_MOUNTED | VOLUME_IS_VALID;
-			vol->volume.mount_letter = letter++;
-
-			if (EOK != list_append(&volumes_list, &vol->header)) {
-				free(vol);
-				return (EPERM);
-			}
-			printf("Mount volume %c on %s file system is FAT16.1\n",
-			       vol->volume.mount_letter, part->partition.name);
-		}
+		retcode = fs_mount_partition(part->partition.name, letter);
+		if (retcode)
+			return (retcode);
 		part = (partitions_t *) (part->header.next);
+		++letter;
 	}
 
-	return 0;
+	return (EOK);
 }
 
 int fs_get_partition(const char *name, partition_t *part)
@@ -246,18 +401,18 @@ int fs_get_volume(const char letter, volume_t *vol)
 		return (EINVAL);
 
 	if (list_count(&volumes_list) == 0)
-		return (EEXIST);
+		return (ENXIO);
 
 	cursor = list_head(&volumes_list);
 	while (cursor) {
-		if (cursor->volume.mount_letter == letter) {
+		if (cursor->volume.mount_letter == toupper(letter)) {
 			*vol = cursor->volume;
 			return (EOK);
 		}
 		cursor = (volumes_t *) (cursor->header.next);
 	}
 
-	return (EEXIST);
+	return (ENOTFOUND);
 }
 
 static char *flags2str(int flags)
@@ -317,7 +472,7 @@ void dump_partitions_list()
 		while (part) {
 			printf("\nPartition %s on disk %u (%s)",
 			       part->partition.name,
-			       part->partition.drive_no, part->dev->header.name);
+			       part->partition.disk_no, part->dev->header.name);
 			part = (partitions_t *) (part->header.next);
 		}
 	}

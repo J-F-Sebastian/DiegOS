@@ -29,8 +29,7 @@
  * supported FAT16.1 and DiegOS boot partitions to the internal partition list.
  *
  * PARAMETERS IN
- * @param dev block device whose storage must be searched
- * @param dsk drive number assigned to dev
+ * @param diskname name of the disk (device) to search for partitions
  *
  * RETURNS
  * @return EOK on success
@@ -39,11 +38,11 @@
  * @return EBUSY, ENOTBLK, EPERM, EAGAIN, ENOMEM, EACCES or EIO if the device
  *         I/O request fails
  */
-int fs_search_for_partitions(device_t * dev, unsigned dsk);
+int fs_search_for_partitions(const char *diskname);
 
 /**
  * @brief fs_mount_all_partitions initializes disk contexts and mounts every
- * discovered FAT16.1 partition on the first available volume letters.
+ * discovered FAT16.1 partition.
  *
  * PARAMETERS IN
  * None
@@ -54,6 +53,36 @@ int fs_search_for_partitions(device_t * dev, unsigned dsk);
  * @return EPERM if a volume cannot be appended to the volume list
  */
 int fs_mount_all_partitions(void);
+
+/*
+ * @brief fs_mount_partition mounts a partition by its name and mount letter.
+ *
+ * PARAMETERS IN
+ * @param partname partition name
+ * @param letter mount letter
+ *
+ * RETURNS
+ * @return EOK on success
+ * @return ENOTFOUND if the partition does not exist
+ * @return ENOMEM if it was not possible to alloc data
+ * @return EBUSY if the volume letter is alrey in use
+ * @return EINVAL if partname is null or letter is not a valid alphabet character
+ * @return EPERM if mount operations failed
+ */
+int fs_mount_partition(const char *partname, const char letter);
+
+/*
+ * @brief fs_unmount_partition unmounts a partition by its mount letter.
+ *
+ * PARAMETERS IN
+ * @param letter mount letter
+ *
+ * RETURNS
+ * @return EOK on success
+ * @return ENOTFOUND if the partition does not exist
+ * @return EINVAL if letter is not a valid alphabet character
+ */
+int fs_unmount_partition(const char letter);
 
 /**
  * @brief fs_get_partition looks up a partition by its name and copies it to part.
