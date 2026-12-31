@@ -21,9 +21,11 @@
 
 #include "../console/console.h"
 #include "../network/network_core.h"
+#include "../fs/fs_core.h"
 
 void platform_run(void)
 {
+	filesystem_run();
 	network_run();
 	console_run();
 }
