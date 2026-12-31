@@ -69,7 +69,7 @@
  *
  */
 
-#pragma pack(1)
+#pragma pack(push,1)
 struct ParameterBlock {
 	/*
 	 * The OEM name, a string padded with spaces
@@ -172,7 +172,7 @@ struct FAT {
 	uint32_t DIR_FileSize;
 	/* 64 bytes */
 };
-#pragma pack()
+#pragma pack(pop)
 
 #define FLAG_MOUNTED    0x1
 #define FLAG_ACTIVE     0x2
