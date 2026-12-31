@@ -61,7 +61,7 @@ int disk_init(const char *dev, void **ctx)
 		return -1;
 	}
 
-	geom.bytes_per_sector = 512;
+	geom.bytes_per_sector = DEF_BLOCK_SIZE;
 	geom.num_of_sectors = (uint32_t) (ftell(disk) / 512L);
 	if (ftell(disk) % 512L)
 		geom.num_of_sectors++;

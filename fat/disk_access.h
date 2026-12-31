@@ -32,6 +32,8 @@
 
 #include <stdint.h>
 
+#define DEF_BLOCK_SIZE (512)
+
 struct disk_geometry {
 	uint16_t bytes_per_sector;
 	uint32_t num_of_sectors;
