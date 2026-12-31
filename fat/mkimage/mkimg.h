@@ -22,7 +22,9 @@
 
 #include "../mbr.h"
 
+#define DEF_BLOCK_SIZE (512)
+
 int mkimg(const char *image,
 	  const char *bootsec, const char *diegos, const struct MBR_partition_entry *table);
 
-#endif				// MKIMG_H
+#endif

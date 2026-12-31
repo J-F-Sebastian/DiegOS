@@ -107,15 +107,12 @@ uint16_t FAT_get_free_cluster_from_table(struct FATVolume *vol)
 	return FAT_UNUSED;
 }
 
-int FAT_update_timestamps(struct FAT *entry, int flags)
+void FAT_update_timestamps(struct FAT *entry, int flags)
 {
 	time_t ts = 0;
 	struct tm *fmtts = 0;
 	struct FAT_date_stamp *dstamp;
 	struct FAT_time_stamp *tstamp;
-
-	if (!entry)
-		return -1;
 
 	ts = time(NULL);
 	fmtts = localtime(&ts);
@@ -155,17 +152,12 @@ int FAT_update_timestamps(struct FAT *entry, int flags)
 		/* Date starts in year 2000 */
 		dstamp->years = (fmtts->tm_year > 100) ? ((uint16_t) fmtts->tm_year - 100) : 0;
 	}
-
-	return 0;
 }
 
-int FAT_update_statistics(struct FATVolume *vol, struct FAT *buffer, struct FAT_statistics *stats)
+void FAT_update_statistics(struct FATVolume *vol, struct FAT *buffer, struct FAT_statistics *stats)
 {
 	unsigned i;
 	uint32_t totfiles = 0, totdirs = 0, totlinks = 0, totbytes = 0, totavail = 0;
-
-	if (!vol || !buffer || !stats)
-		return -1;
 
 	for (i = 0; i < vol->FATEntriesPerSec * vol->PB.SecPerClus; i++, buffer++) {
 		if (buffer->DIR_Name[0] == DIR_ENTRY_FREE)
@@ -188,6 +180,4 @@ int FAT_update_statistics(struct FATVolume *vol, struct FAT *buffer, struct FAT_
 	stats->totbytes += totbytes;
 	stats->totfiles += totfiles;
 	stats->totlinks += totlinks;
-
-	return 0;
 }

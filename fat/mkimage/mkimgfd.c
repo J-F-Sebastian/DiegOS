@@ -23,8 +23,8 @@
 #include <errno.h>
 
 #include "mkimgfd.h"
-#include "../disk_access.h"
 #include "../fat_format.h"
+#include "../bpb.h"
 
 /*
  * The layout of a floppy disk image is
@@ -37,10 +37,8 @@
 
 int mkimgfd(const char *image, const char *bootsec, const char *diegos)
 {
-	FILE *bootsector, *os;
-	char *osbuffer;
-	void *ctx;
-	struct disk_geometry geom;
+	FILE *bootsector, *os, *disk;
+	char osbuffer[DEF_BLOCK_SIZE];
 	size_t retcode;
 	unsigned i;
 	unsigned short temp;
@@ -63,7 +61,7 @@ int mkimgfd(const char *image, const char *bootsec, const char *diegos)
 		0,
 		0,
 		0x29,
-		{0xDE, 0xAD, 0xBE, 0xEF},
+		{0xEF, 0xBE, 0xAD, 0xDE},
 		{'N', 'O', ' ', 'N', 'A', 'M', 'E', ' ', ' ', ' ', ' '},
 		{'F', 'A', 'T', '1', '6', '.', '1', ' '},
 		{0},
@@ -71,15 +69,17 @@ int mkimgfd(const char *image, const char *bootsec, const char *diegos)
 	};
 
 	if (!image || !bootsec || !diegos)
-		return -EINVAL;
+		return (-EINVAL);
 
-	if (disk_init(image, &ctx))
-		return -EINVAL;
+	disk = fopen(image, "wb");
+	if (!disk) {
+		return (-EINVAL);
+	}
 
 	bootsector = fopen(bootsec, "rb");
 	if (!bootsector) {
-		disk_done(ctx);
-		return -EINVAL;
+		fclose(disk);
+		return (-EINVAL);
 	}
 
 	fseek(bootsector, 62, SEEK_SET);
@@ -87,69 +87,62 @@ int mkimgfd(const char *image, const char *bootsec, const char *diegos)
 	fclose(bootsector);
 
 	if (retcode != 1) {
-		disk_done(ctx);
-		return -EINVAL;
+		fclose(disk);
+		return (-EINVAL);
 	}
 
 	os = fopen(diegos, "rb");
 	if (!os) {
-		disk_done(ctx);
-		return -EINVAL;
+		fclose(disk);
+		return (-EINVAL);
 	}
 
 	/*
 	 * os image size in sectors
 	 */
 	fseek(os, 0, SEEK_END);
-	temp = (ftell(os) + 511) / 512;
+	temp = (ftell(os) + DEF_BLOCK_SIZE - 1) / DEF_BLOCK_SIZE;
 
 	fat.startsector = 1;
 	fat.endsector = 2879;
 	fat.secpercluster = 2;
-	fat.reservedsectors = temp;
+	fat.reservedsectors = temp + 1;
 	memset(fat.label, ' ', sizeof(fat.label));
 
 	/*
 	 * Format the FAT file system
 	 */
-	if (FAT_format(ctx, &fat)) {
+	if (FAT_format(disk, &fat)) {
 		fclose(os);
-		disk_done(ctx);
+		fclose(disk);
 		return -EINVAL;
 	}
 
+	fseek(disk, 0, SEEK_SET);
 	/*
 	 * Write the BPB to disk
 	 */
-	if (disk_write(ctx, 0, 1, (char *)&buffer)) {
+	if (1 != fwrite((const void *)(&buffer), sizeof(buffer), 1, disk)) {
 		fclose(os);
-		disk_done(ctx);
+		fclose(disk);
 		return -EINVAL;
 	}
 
-	disk_get_geometry(ctx, &geom);
-	osbuffer = malloc(geom.bytes_per_sector);
-	if (!osbuffer) {
-		fclose(os);
-		disk_done(ctx);
-		return -ENOMEM;
-	}
-
 	fseek(os, 0, SEEK_SET);
-
+	fseek(disk, 2 * DEF_BLOCK_SIZE, SEEK_SET);
 	/*
 	 * Write the OS image to disk in the reserved sectors
 	 * skipping the Parameter Block (PB) which is
 	 * the first sector of the reserved area
 	 */
-	for (i = 2; i < temp; i++) {
-		fread(osbuffer, geom.bytes_per_sector, 1, os);
-		disk_write(ctx, i, 1, osbuffer);
+	for (i = 0; i < temp; i++) {
+		memset(osbuffer, 0, sizeof(osbuffer));
+		fread(osbuffer, sizeof(osbuffer), 1, os);
+		fwrite(osbuffer, sizeof(osbuffer), 1, disk);
 	}
 
-	free(osbuffer);
 	fclose(os);
-	disk_done(ctx);
+	fclose(disk);
 
 	return 0;
 }

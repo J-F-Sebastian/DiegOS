@@ -26,14 +26,40 @@
   * 3 - FAT16.1 File System (FAT)
   */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
 
-#include "../disk_access.h"
+#include "../bpb.h"
 
 #define NELEMENTS(x) (sizeof(x)/sizeof(x[0]))
+
+static const struct BPB bpb = {
+	{0xEB, 0x3C, 0x90},
+	{'D', 'i', 'e', 'g', 'O', 'S', ' ', ' '},
+	{0x00, 0x02},
+	2,
+	{1, 0},
+	2,
+	{0x00, 0x01},
+	{0x40, 0x0B},
+	0xF0,
+	{12, 0},
+	{18, 0},
+	{2, 0},
+	{0, 0, 0, 0},
+	{0, 0, 0, 0},
+	0,
+	0,
+	0x29,
+	{0xEF, 0xBE, 0xAD, 0xDE},
+	{'N', 'O', ' ', 'N', 'A', 'M', 'E', ' ', ' ', ' ', ' '},
+	{'F', 'A', 'T', '1', '6', '.', '1', ' '},
+	{0},
+	{0x55, 0xAA}
+};
 
 static uint16_t buffer[512 / 2];
 
@@ -47,29 +73,24 @@ static void fill_buffer(uint16_t value)
 
 static int mkimgfdraw(const char *image)
 {
-	void *ctx;
-	struct disk_geometry geom;
+	FILE *ctx = NULL;
 	unsigned i;
 
 	if (!image)
-		return -EINVAL;
+		return (-EINVAL);
 
-	if (disk_init(image, &ctx))
-		return -EINVAL;
+	ctx = fopen(image, "wb");
+	if (!ctx)
+		return (-EINVAL);
 
-	disk_get_geometry(ctx, &geom);
+	fwrite((const char *)(&bpb), sizeof(bpb), 1, ctx);
 
-	/*
-	 * Write the OS image to disk in the reserved sectors
-	 * skipping the Parameter Block (PB) which is
-	 * the first sector of the reserved area
-	 */
-	for (i = 0; i < geom.num_of_sectors; i++) {
+	for (i = 2; i <= 2880; i++) {
 		fill_buffer(i);
-		disk_write(ctx, i, 1, (char *)buffer);
+		fwrite((const char *)buffer, sizeof(buffer), 1, ctx);
 	}
 
-	disk_done(ctx);
+	fclose(ctx);
 
 	return 0;
 }

@@ -96,7 +96,7 @@ int main(int argc, char *argv[])
 	table[0].type = PART_AOPDS;
 	table[0].status = 0x80;
 	table[0].LBA_first_sector = 1;
-	table[0].num_of_sectors = (ftell(temp) + 511) / 512;
+	table[0].num_of_sectors = (ftell(temp) + DEF_BLOCK_SIZE - 1) / DEF_BLOCK_SIZE;
 	fclose(temp);
 
 	first = table[0].LBA_first_sector;

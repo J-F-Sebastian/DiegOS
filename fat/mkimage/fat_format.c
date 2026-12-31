@@ -20,6 +20,7 @@
 #include <string.h>
 #include <time.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 #include "fat_data.h"
 #include "fat_format.h"
@@ -31,6 +32,8 @@
 #define RES_SECTORS  1U
 /* default to 2 FATs */
 #define NUM_FATS     2U
+/* default block (sector) size */
+#define BLOCK_SIZE   512U
 /*
  * Higher values are possible but not recommended
  * unless the storage media is very large, files are very large,
@@ -44,7 +47,6 @@ static uint8_t compute_secperclus(uint16_t bytes_per_sector, uint32_t sectors)
 {
 	uint8_t retval = 1;
 	unsigned clusters = MAX_CLUSTERS;
-	sectors -= RES_SECTORS;
 
 	/*
 	 * Do not take into account the FAT area now.
@@ -64,30 +66,29 @@ static uint8_t compute_secperclus(uint16_t bytes_per_sector, uint32_t sectors)
 	return retval;
 }
 
-int FAT_format(void *ctx, struct FATPartition *part)
+int FAT_format(FILE *ctx, struct FATPartition *part)
 {
 	struct FATVolume newvolume;
 	struct FAT *volumeid;
-	struct disk_geometry geom;
 	uint32_t sectors = part->endsector - part->startsector + 1;
 	uint8_t check;
 	uint32_t TmpVal1, TmpVal2, FATSz;
-	char *buffer = 0;
+	char buffer[BLOCK_SIZE];
 	unsigned i, j, k;
 
 	if (!ctx || !part)
+		return -1;
+
+	if (part->reservedsectors < RES_SECTORS)
 		return -1;
 
 	for (i = 0; i < sizeof(part->label); i++)
 		if (FAT_check_character(part->label[i]))
 			return -1;
 
-	if (disk_get_geometry(ctx, &geom))
-		return -1;
-
 	if (!part->secpercluster) {
 		part->secpercluster =
-		    compute_secperclus(geom.bytes_per_sector, sectors - part->reservedsectors);
+		    compute_secperclus(BLOCK_SIZE, sectors - part->reservedsectors);
 		if (!part->secpercluster)
 			return -1;
 	} else {
@@ -98,14 +99,14 @@ int FAT_format(void *ctx, struct FATPartition *part)
 		if (!check)
 			return -1;
 
-		if (part->secpercluster * geom.bytes_per_sector > MAX_CLUS_SIZE)
+		if (part->secpercluster * BLOCK_SIZE > MAX_CLUS_SIZE)
 			return -1;
 	}
 
 	memcpy(newvolume.PB.OEMName, "DiegOS  ", sizeof(newvolume.PB.OEMName));
-	newvolume.PB.BytsPerSec = geom.bytes_per_sector;
+	newvolume.PB.BytsPerSec = BLOCK_SIZE;
 	newvolume.PB.SecPerClus = part->secpercluster;
-	newvolume.PB.ResvdSecCnt = RES_SECTORS + part->reservedsectors;
+	newvolume.PB.ResvdSecCnt = part->reservedsectors;
 	newvolume.PB.NumFATs = NUM_FATS;
 	newvolume.PB.TotSec = sectors;
 
@@ -121,10 +122,7 @@ int FAT_format(void *ctx, struct FATPartition *part)
 	memset(newvolume.PB.FilSysType, 0, sizeof(newvolume.PB.FilSysType));
 	memcpy(newvolume.PB.FilSysType, "FAT16.1 ", sizeof(newvolume.PB.FilSysType));
 	newvolume.PB.RootClus = 2;
-
-	buffer = malloc(geom.bytes_per_sector);
-	if (!buffer)
-		return -1;
+	newvolume.PB.Flags = 0;
 
 	/*
 	 * A FAT file system volume is composed of three basic regions,
@@ -135,68 +133,76 @@ int FAT_format(void *ctx, struct FATPartition *part)
 	 * 2 – File and Directory Data Region
 	 */
 
+	fseek(ctx, part->startsector * BLOCK_SIZE, SEEK_SET);
+
 	/* Reserved Region */
-	memset(buffer, 0, geom.bytes_per_sector);
+	memset(buffer, 0, sizeof(buffer));
 	memcpy(buffer, &newvolume.PB, sizeof(newvolume.PB));
-	if (disk_write(ctx, part->startsector, 1, buffer))
+	if (1 != fwrite(buffer, sizeof(buffer), 1, ctx))
 		goto terminate;
 
-	memset(buffer, 0, geom.bytes_per_sector);
+	memset(buffer, 0x00, sizeof(buffer));
 	for (i = 1; i < newvolume.PB.ResvdSecCnt; i++)
-		if (disk_write(ctx, part->startsector + i, 1, buffer))
+		if (1 != fwrite(buffer, sizeof(buffer), 1, ctx))
 			goto terminate;
 
 	/* FAT Region */
 	for (j = 0; j < newvolume.PB.NumFATs; j++) {
-		k = part->startsector + newvolume.PB.ResvdSecCnt;
-		k += j * newvolume.PB.FATSz16;
-		memset(buffer, 0, geom.bytes_per_sector);
+		memset(buffer, 0, sizeof(buffer));
 		buffer[0] = '\x00';
 		buffer[1] = '\xFF';
 		buffer[2] = '\xFF';
 		buffer[3] = '\xFF';
 		buffer[newvolume.PB.RootClus * 2] = '\xFF';
 		buffer[newvolume.PB.RootClus * 2 + 1] = '\xFF';
-		if (disk_write(ctx, k++, 1, buffer))
+		if (1 != fwrite(buffer, sizeof(buffer), 1, ctx))
 			goto terminate;
 
-		memset(buffer, 0, geom.bytes_per_sector);
+		memset(buffer, 0, sizeof(buffer));
 		for (i = 1; i < newvolume.PB.FATSz16; i++)
-			if (disk_write(ctx, k++, 1, buffer))
+			if (1 != fwrite(buffer, sizeof(buffer), 1, ctx))
 				goto terminate;
 	}
 
 	/* Data Region */
+	k = part->startsector + newvolume.PB.ResvdSecCnt;
+	k += newvolume.PB.NumFATs * newvolume.PB.FATSz16;
+
+	/*
+	 * blank data area
+	 */
+	memset(buffer, 0, sizeof(buffer));
+	while (k < part->endsector + 1) {
+		if (1 != fwrite(buffer, sizeof(buffer), 1, ctx))
+			goto terminate;
+		++k;
+	}
+
+	k = part->startsector + newvolume.PB.ResvdSecCnt;
+	k += newvolume.PB.NumFATs * newvolume.PB.FATSz16;
+	k += (newvolume.PB.RootClus - 2) * newvolume.PB.SecPerClus;
 
 	/*
 	 * Create VOLUME ID file in the root directory
 	 */
-	memset(buffer, 0, geom.bytes_per_sector);
+	memset(buffer, 0, sizeof(buffer));
 	volumeid = (struct FAT *)buffer;
 	volumeid->DIR_Attr = ATTR_VOLUME_ID;
 	memset(volumeid->DIR_Name, ' ', sizeof(volumeid->DIR_Name));
 	memcpy(volumeid->DIR_Name, newvolume.PB.VolLab, sizeof(newvolume.PB.VolLab));
 	FAT_update_timestamps(volumeid, FAT_TS_CREATE);
-	k = part->startsector + newvolume.PB.ResvdSecCnt;
-	k += newvolume.PB.NumFATs * newvolume.PB.FATSz16;
-
-	if (disk_write(ctx, k++, 1, buffer))
-		goto terminate;
 
 	/*
-	 * blank data area
+	 * Write the Volume ID
 	 */
-	memset(buffer, 0, geom.bytes_per_sector);
-	while (k < part->endsector + 1)
-		if (disk_write(ctx, k++, 1, buffer))
-			goto terminate;
+	if (fseek(ctx, k * BLOCK_SIZE, SEEK_SET))
+		goto terminate;
 
-	free(buffer);
+	if (1 != fwrite(buffer, sizeof(buffer), 1, ctx))
+		goto terminate;
+
 	return 0;
 
  terminate:
-	if (buffer)
-		free(buffer);
-
 	return -1;
 }

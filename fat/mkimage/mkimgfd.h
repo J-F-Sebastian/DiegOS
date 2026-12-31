@@ -20,8 +20,8 @@
 #ifndef MKIMGFD_H
 #define MKIMGFD_H
 
-#include "../bpb.h"
+#define DEF_BLOCK_SIZE (512)
 
 int mkimgfd(const char *image, const char *bootsec, const char *diegos);
 
-#endif				// MKIMGFD_H
+#endif

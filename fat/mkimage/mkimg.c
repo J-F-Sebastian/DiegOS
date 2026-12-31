@@ -22,17 +22,15 @@
 #include <string.h>
 
 #include "mkimg.h"
-#include "../disk_access.h"
-#include "../fat_format.h"
+#include "fat_format.h"
 
 int mkimg(const char *image,
 	  const char *bootsec, const char *diegos, const struct MBR_partition_entry *table)
 {
 	FILE *mbr, *os;
 	struct MBR buffer;
-	char *osbuffer;
-	void *ctx;
-	struct disk_geometry geom;
+	char osbuffer[DEF_BLOCK_SIZE];
+	FILE *ctx;
 	size_t retcode;
 	int iretcode;
 	unsigned i;
@@ -41,12 +39,13 @@ int mkimg(const char *image,
 	if (!image || !bootsec || !diegos || !table)
 		return -1;
 
-	if (disk_init(image, &ctx))
+	ctx = fopen(image, "wb");
+	if (!ctx)
 		return -1;
 
 	mbr = fopen(bootsec, "rb");
 	if (!mbr) {
-		disk_done(ctx);
+		fclose(ctx);
 		return -1;
 	}
 
@@ -54,48 +53,41 @@ int mkimg(const char *image,
 	fclose(mbr);
 
 	if (retcode != 1) {
-		disk_done(ctx);
+		fclose(ctx);
 		return -1;
 	}
 
 	memcpy(buffer.partitions, table, sizeof(buffer.partitions));
 
-	if (disk_write(ctx, 0, 1, (char *)&buffer)) {
-		disk_done(ctx);
+	if (1 != fwrite((const char *)&buffer, sizeof(buffer), 1, ctx)) {
+		fclose(ctx);
 		return -1;
 	}
 
 	iretcode = MBR_get_active_partition(&buffer);
 	if (iretcode < 0) {
-		disk_done(ctx);
+		fclose(ctx);
 		return -1;
 	}
 
 	if (buffer.partitions[iretcode].type != PART_AOPDS) {
-		disk_done(ctx);
+		fclose(ctx);
 		return -1;
 	}
 
 	os = fopen(diegos, "rb");
 	if (!os) {
-		disk_done(ctx);
-		return -1;
-	}
-
-	disk_get_geometry(ctx, &geom);
-	osbuffer = malloc(geom.bytes_per_sector);
-	if (!osbuffer) {
-		fclose(os);
-		disk_done(ctx);
+		fclose(ctx);
 		return -1;
 	}
 
 	for (iretcode = 0; iretcode < 4; iretcode++) {
 		if (buffer.partitions[iretcode].type == PART_AOPDS) {
+			fseek(ctx, DEF_BLOCK_SIZE * buffer.partitions[iretcode].LBA_first_sector,
+			      SEEK_SET);
 			for (i = 0; i < buffer.partitions[iretcode].num_of_sectors; i++) {
-				fread(osbuffer, geom.bytes_per_sector, 1, os);
-				disk_write(ctx, buffer.partitions[iretcode].LBA_first_sector + i, 1,
-					   osbuffer);
+				fread(osbuffer, sizeof(osbuffer), 1, os);
+				fwrite(osbuffer, sizeof(osbuffer), 1, ctx);
 			}
 			fseek(os, 0, SEEK_SET);
 		} else if (buffer.partitions[iretcode].type == PART_FAT16_1) {
@@ -103,20 +95,18 @@ int mkimg(const char *image,
 			fat.startsector = buffer.partitions[iretcode].LBA_first_sector;
 			fat.endsector =
 			    fat.startsector + buffer.partitions[iretcode].num_of_sectors - 1;
-			fat.reservedsectors = 0;
+			fat.reservedsectors = 1;
 			memset(fat.label, ' ', sizeof(fat.label));
 			if (FAT_format(ctx, &fat)) {
-				free(osbuffer);
 				fclose(os);
-				disk_done(ctx);
+				fclose(ctx);
 				return -1;
 			}
 		}
 	}
 
-	free(osbuffer);
 	fclose(os);
-	disk_done(ctx);
+	fclose(ctx);
 
 	return 0;
 }

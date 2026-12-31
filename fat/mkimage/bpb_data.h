@@ -29,7 +29,7 @@
  * The structure is packed as it must be exactly 512 bytes long, and the
  * structure must be consistent across different platforms.
  */
-#pragma pack(1)
+#pragma pack(push,1)
 struct BPB {
 	/*
 	 * Usually JMP SHORT 0x3C or 0xEB 0x?? 0x90
@@ -121,6 +121,6 @@ struct BPB {
 	 */
 	char boot_signature[2];
 };
-#pragma pack(0)
+#pragma pack(pop)
 
 #endif
