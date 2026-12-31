@@ -62,7 +62,7 @@ all: mbr.bin bootsect.bin
 	objcopy -S DiegOS.elf DiegOS.stripped.elf
 	objcopy -O binary DiegOS.stripped.elf DiegOS.bin
 	./mkimage -b mbr.bin -s DiegOS.bin -d bootimage.img
-	./mkimage -f -b bootsect.bin -s DiegOS.bin -d bootfloppy.img
+	./mkfloppy -b bootsect.bin -s DiegOS.bin -d bootfloppy.img
 
 clean: prepclean
 	cd ../../platforms/$(CPU) && $(MAKE) clean
