@@ -17,11 +17,8 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include <string.h>
 #include <libs/list.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <errno.h>
 #include <assert.h>
 #include <diegos/kernel.h>
 #include <diegos/devices.h>
@@ -30,29 +27,43 @@
 
 #include "fs_core.h"
 
+static const char *disks[] = {
+	"/dev/fd0d0",
+	"/dev/fd0d1",
+	"/dev/hd0",
+	"/dev/hd1",
+	"/dev/hd2",
+	"/dev/hd3",
+	"/dev/hd4",
+	"/dev/hd5",
+	"/dev/hd6",
+	"/dev/hd7",
+	"/dev/hd8",
+	"/dev/hd9",
+	"/dev/hd10",
+	"/dev/hd11",
+	"/dev/hd12",
+	"/dev/hd13"
+};
+
 static void fs_core_main_entry(void)
 {
-	device_t *dev;
-	uint64_t search;
+	unsigned i = 0;
 
 	sleep(5);
-
-	dev = device_get_first_of_type(&search, DEV_TYPE_BLOCK);
 
 	/*
 	 * Now loop and scan block devices for partitions.
 	 * Keep only running devices.
 	 */
-	while (dev) {
-		printf("Scanning block device %s for partitions...\n", dev->header.name);
-		fs_search_for_partitions(dev, 0);
-		fs_search_for_partitions(dev, 1);
-		fs_search_for_partitions(dev, 2);
-		fs_search_for_partitions(dev, 3);
-		dev = device_get_next(&search);
+	while (i < NELEMENTS(disks)) {
+		printf("Scanning block device %s for partitions...\n", disks[i]);
+		fs_search_for_partitions(disks[i]);
+		i++;
 	}
 
 	//test();
+	fs_mount_all_partitions();
 
 	while (TRUE) {
 		// thread_suspend();
