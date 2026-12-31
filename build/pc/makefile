@@ -27,6 +27,7 @@ STATICLIST=../../kernel/$(OBJPREFIX)_diegos.a
 ARLIST=../../applications/console/$(OBJPREFIX)_app.a \
 	../../applications/demo/$(OBJPREFIX)_app.a \
 	../../applications/network/$(OBJPREFIX)_app.a \
+	../../applications/fs/$(OBJPREFIX)_app.a \
 	../../kernel/libs/$(OBJPREFIX)_libkernel.a \
 	../../kernel/libs/time/$(OBJPREFIX)_libkerneltime.a \
 	../../kernel/libs/pci/$(OBJPREFIX)_libpci.a \
@@ -34,6 +35,7 @@ ARLIST=../../applications/console/$(OBJPREFIX)_app.a \
 	../../kernel/libs/iomemory/$(OBJPREFIX)_libiomemory.a \
 	../../kernel/$(OBJPREFIX)_kernel.a \
 	../../network/$(OBJPREFIX)_network.a \
+	../../filesystem/$(OBJPREFIX)_fs.a \
 	../../platforms/$(PLATFORM)/$(PLATFORM).a \
 	../../platforms/$(CPU)/$(CPU).a \
 	../../drivers/$(OBJPREFIX)_drivers.a \
@@ -47,6 +49,7 @@ all: mbr.bin bootsect.bin
 	cd ../../platforms/$(PLATFORM) && $(MAKE) all
 	cd ../../kernel && $(MAKE) all
 	cd ../../network && $(MAKE) all
+	cd ../../filesystem && $(MAKE) all
 	cd ../../libs && $(MAKE) all
 	cd ../../drivers && $(MAKE) -f makefile.$(OBJPREFIX) all
 	cd ../../devices && $(MAKE) -f makefile.$(OBJPREFIX) all
@@ -54,6 +57,7 @@ all: mbr.bin bootsect.bin
 	cd ../../applications/console && $(MAKE) all
 	cd ../../applications/demo && $(MAKE) all
 	cd ../../applications/network && $(MAKE) all
+	cd ../../applications/fs && $(MAKE) all
 	$(LD) --gc-sections -static -m elf_i386 -T diegos.ld -nostdlib -o DiegOS.elf $(STATICLIST) --start-group $(ARLIST) --end-group
 	objcopy -S DiegOS.elf DiegOS.stripped.elf
 	objcopy -O binary DiegOS.stripped.elf DiegOS.bin
@@ -65,6 +69,7 @@ clean: prepclean
 	cd ../../platforms/$(PLATFORM) && $(MAKE) clean
 	cd ../../kernel && $(MAKE) clean
 	cd ../../network && $(MAKE) clean
+	cd ../../filesystem && $(MAKE) clean
 	cd ../../libs && $(MAKE) clean
 	cd ../../drivers && $(MAKE) -f makefile.$(OBJPREFIX) clean
 	cd ../../devices && $(MAKE) -f makefile.$(OBJPREFIX) clean
@@ -72,6 +77,7 @@ clean: prepclean
 	cd ../../applications/console && $(MAKE) clean
 	cd ../../applications/demo && $(MAKE) clean
 	cd ../../applications/network && $(MAKE) clean
+	cd ../../applications/fs && $(MAKE) clean
 	rm -f *.o *.bin *.img *.elf
 
 mbr.bin:
